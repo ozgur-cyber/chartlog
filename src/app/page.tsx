@@ -173,14 +173,14 @@ export default function LandingPage() {
               günlüğü ve performans analitiği platformudur.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link href="/kayit">
-                <Button size="lg">
+            <div className="mt-8 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+              <Link href="/kayit" className="w-full sm:w-auto">
+                <Button size="lg" className="w-full sm:w-auto">
                   Ücretsiz Hesap Oluştur
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
-              <Button variant="secondary" size="lg" onClick={handleDemo}>
+              <Button variant="secondary" size="lg" onClick={handleDemo} className="w-full sm:w-auto">
                 Canlı Demo ile İncele
               </Button>
             </div>
@@ -202,53 +202,57 @@ export default function LandingPage() {
           </div>
 
           {/* Product Preview Surface */}
-          <div className="mt-14 surface-card rounded-2xl p-4 sm:p-6 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5">
+          <div className="mt-10 sm:mt-14 surface-card rounded-2xl p-3.5 sm:p-6 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 sm:pb-4 border-b border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="hidden sm:flex items-center gap-1.5 shrink-0">
                   <span className="h-2.5 w-2.5 rounded-full bg-[var(--border-strong)]" />
                   <span className="h-2.5 w-2.5 rounded-full bg-[var(--border-strong)]" />
                   <span className="h-2.5 w-2.5 rounded-full bg-[var(--border-strong)]" />
                 </div>
-                <span className="text-xs font-medium text-[var(--text-secondary)]">
-                  ChartLog · Performans Özeti (Tüm Hesaplar · USD)
+                <span className="text-[11px] sm:text-xs font-medium text-[var(--text-secondary)] truncate">
+                  ChartLog · Performans Özeti (USD)
                 </span>
               </div>
-              <span className="font-num text-xs font-semibold text-emerald-500">
+              <span className="font-num text-xs font-semibold text-emerald-500 shrink-0">
                 +$9.761,40 Net Kâr
               </span>
             </div>
 
             {/* KPI Strip */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mt-4">
               {[
-                { label: 'Toplam Net Kâr', val: '+$9.761,40', sub: '+%5,58 Toplam Getiri', tone: 'text-emerald-500' },
+                { label: 'Toplam Net Kâr', val: '+$9.761,40', sub: '+%5,58 Getiri', tone: 'text-emerald-500' },
                 { label: 'Kazanma Oranı', val: '%73,3', sub: '11 Kazanç · 4 Kayıp', tone: 'text-[var(--text-primary)]' },
                 { label: 'Profit Factor', val: '4,10', sub: 'Ort. R:R +1,57R', tone: 'text-emerald-500' },
-                { label: 'Max Drawdown', val: '-$846,40', sub: '-%0,48 Zirveden Düşüş', tone: 'text-rose-400' },
+                { label: 'Max Drawdown', val: '-$846,40', sub: '-%0,48 Zirveden', tone: 'text-rose-400' },
               ].map((kpi) => (
                 <div
                   key={kpi.label}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-3.5"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-3 sm:p-3.5 min-w-0"
                 >
-                  <p className="text-[11px] font-medium text-[var(--text-muted)]">{kpi.label}</p>
-                  <p className={`font-num text-lg sm:text-xl font-bold mt-1 ${kpi.tone}`}>{kpi.val}</p>
-                  <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">{kpi.sub}</p>
+                  <p className="text-[10px] sm:text-[11px] font-medium text-[var(--text-muted)] truncate">
+                    {kpi.label}
+                  </p>
+                  <p className={`font-num text-base sm:text-xl font-bold mt-1 ${kpi.tone}`}>{kpi.val}</p>
+                  <p className="text-[10px] sm:text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">
+                    {kpi.sub}
+                  </p>
                 </div>
               ))}
             </div>
 
             {/* Equity Curve + Mini P&L Calendar Preview */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4">
-              <div className="lg:col-span-7 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-4">
-                <div className="flex items-center justify-between mb-3">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 mt-4">
+              <div className="lg:col-span-7 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-3.5 sm:p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div>
                     <p className="text-xs font-semibold text-[var(--text-primary)]">Bakiye Eğrisi (Equity Curve)</p>
                     <p className="text-[11px] text-[var(--text-muted)]">Kümülatif USD büyüme seyri</p>
                   </div>
                   <span className="font-num text-xs text-emerald-500 font-semibold">+2,31R Ort. Kazanç</span>
                 </div>
-                <svg viewBox="0 0 540 170" className="w-full h-40 overflow-visible" aria-hidden="true">
+                <svg viewBox="0 0 540 170" className="w-full h-36 sm:h-40 overflow-visible" aria-hidden="true">
                   <defs>
                     <linearGradient id="heroEqFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#10b981" stopOpacity="0.26" />
@@ -282,7 +286,7 @@ export default function LandingPage() {
                 </svg>
               </div>
 
-              <div className="lg:col-span-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-4">
+              <div className="lg:col-span-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-3 sm:p-4">
                 <div className="flex items-center justify-between mb-3">
                   <div>
                     <p className="text-xs font-semibold text-[var(--text-primary)]">Aylık Kâr-Zarar Takvimi</p>
@@ -290,7 +294,7 @@ export default function LandingPage() {
                   </div>
                   <span className="text-[11px] text-[var(--text-muted)]">15 İşlem Günü</span>
                 </div>
-                <div className="grid grid-cols-7 gap-1.5">
+                <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
                   {['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'].map((day) => (
                     <div key={day} className="text-[10px] font-medium text-center text-[var(--text-muted)] pb-1">
                       {day}
@@ -299,10 +303,18 @@ export default function LandingPage() {
                   {MINI_CALENDAR.map((cell) => {
                     const isProfit = cell.v !== null && cell.v > 0;
                     const isLoss = cell.v !== null && cell.v < 0;
+                    const compactLabel =
+                      cell.v === null
+                        ? '—'
+                        : Math.abs(cell.v) >= 1000
+                          ? `${cell.v > 0 ? '+' : '-'}$${(Math.abs(cell.v) / 1000).toFixed(1).replace(/\.0$/, '')}K`
+                          : `${cell.v > 0 ? '+' : '-'}$${Math.abs(cell.v)}`;
+                    const fullLabel =
+                      cell.v === null ? '—' : `${cell.v > 0 ? '+' : '-'}$${Math.abs(cell.v)}`;
                     return (
                       <div
                         key={cell.d}
-                        className={`rounded-md p-1.5 border text-center ${
+                        className={`rounded-md px-0.5 py-1.5 sm:p-1.5 border text-center min-w-0 ${
                           isProfit
                             ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-400'
                             : isLoss
@@ -310,9 +322,12 @@ export default function LandingPage() {
                               : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
                         }`}
                       >
-                        <div className="text-[9px] opacity-70 text-left">{cell.d}</div>
-                        <div className="font-num text-[10px] font-semibold mt-0.5 truncate">
-                          {cell.v === null ? '—' : `${cell.v > 0 ? '+' : '-'}$${Math.abs(cell.v)}`}
+                        <div className="text-[9px] opacity-70 text-left px-0.5 leading-none">{cell.d}</div>
+                        <div className="font-num text-[9px] font-semibold mt-1 leading-none tracking-tighter sm:hidden whitespace-nowrap">
+                          {compactLabel}
+                        </div>
+                        <div className="font-num hidden sm:block text-[10px] font-semibold mt-0.5 whitespace-nowrap">
+                          {fullLabel}
                         </div>
                       </div>
                     );

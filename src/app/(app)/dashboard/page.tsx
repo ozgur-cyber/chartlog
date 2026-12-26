@@ -694,34 +694,35 @@ export default function DashboardPage() {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] uppercase">
-                      <th className="py-2 pr-3 font-medium">Sembol</th>
-                      <th className="py-2 px-3 font-medium">Yön</th>
-                      <th className="py-2 px-3 font-medium">Strateji</th>
-                      <th className="py-2 px-3 font-medium">Tarih</th>
-                      <th className="py-2 pl-3 font-medium text-right">Net P&amp;L</th>
+                      <th className="py-2 pr-2 sm:pr-3 font-medium">Sembol</th>
+                      <th className="py-2 px-2 sm:px-3 font-medium">Yön</th>
+                      <th className="hidden sm:table-cell py-2 px-3 font-medium">Strateji</th>
+                      <th className="hidden sm:table-cell py-2 px-3 font-medium">Tarih</th>
+                      <th className="py-2 pl-2 sm:pl-3 font-medium text-right">Net P&amp;L</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
                     {recentTrades.map((t) => (
                       <tr key={t.id} className="hover:bg-[var(--bg-hover)]/50 transition-colors">
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2.5 pr-2 sm:pr-3">
                           <div className="font-num font-bold text-[var(--text-primary)]">{t.symbol}</div>
                           <div className="text-[10px] text-[var(--text-muted)]">
                             {MARKET_LABELS[t.market]}
+                            <span className="sm:hidden"> · {formatDateTR(t.entryDate)}</span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-2 sm:px-3">
                           <Badge variant={t.direction === 'long' ? 'profit' : 'loss'}>
                             {t.direction === 'long' ? 'LONG' : 'SHORT'}
                           </Badge>
                         </td>
-                        <td className="py-2.5 px-3 text-[var(--text-secondary)]">
+                        <td className="hidden sm:table-cell py-2.5 px-3 text-[var(--text-secondary)]">
                           {t.strategy || '—'}
                         </td>
-                        <td className="py-2.5 px-3 text-[var(--text-muted)] whitespace-nowrap">
+                        <td className="hidden sm:table-cell py-2.5 px-3 text-[var(--text-muted)] whitespace-nowrap">
                           {formatDateTR(t.entryDate)}
                         </td>
-                        <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                        <td className="py-2.5 pl-2 sm:pl-3 text-right whitespace-nowrap">
                           {t.status === 'open' ? (
                             <Badge variant="warning">Açık</Badge>
                           ) : (

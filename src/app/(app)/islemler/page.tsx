@@ -404,9 +404,120 @@ function TradesJournalContent() {
           }
         />
       ) : (
-        <Card padding="none" className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+        <>
+          {/* Mobile Trade Cards (< md) */}
+          <div className="md:hidden space-y-2.5">
+            {filtered.map((trade) => (
+              <Card key={`m-${trade.id}`} padding="sm" className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-num text-sm font-bold text-[var(--text-primary)]">
+                        {trade.symbol}
+                      </span>
+                      <Badge variant={trade.direction === 'long' ? 'profit' : 'loss'}>
+                        {trade.direction === 'long' ? 'LONG' : 'SHORT'}
+                      </Badge>
+                      {trade.status === 'open' && <Badge variant="warning">Açık</Badge>}
+                      {trade.screenshotUrl && (
+                        <ImageIcon className="h-3.5 w-3.5 text-sky-400" aria-label="Görsel var" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                      {MARKET_LABELS[trade.market]} · {formatDateTR(trade.entryDate)} ·{' '}
+                      {accountMap.get(trade.accountId) || 'Portföy'}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {trade.status === 'open' ? (
+                      <span className="text-xs text-amber-400 font-semibold">Açık</span>
+                    ) : (
+                      <>
+                        <div
+                          className={cn(
+                            'font-num text-sm font-bold',
+                            trade.netPnl > 0
+                              ? 'text-emerald-500'
+                              : trade.netPnl < 0
+                                ? 'text-rose-400'
+                                : 'text-[var(--text-primary)]'
+                          )}
+                        >
+                          {formatUSD(trade.netPnl, { showSign: true })}
+                        </div>
+                        <div className="font-num text-[10px] text-[var(--text-muted)]">
+                          {formatPercent(trade.pnlPercent, { showSign: true })} ·{' '}
+                          {formatRR(trade.riskReward)}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] font-num bg-[var(--bg-surface-alt)] rounded-lg px-2.5 py-1.5 border border-[var(--border-subtle)]">
+                  <span className="text-[var(--text-secondary)]">
+                    {formatPrice(trade.entryPrice)} →{' '}
+                    {trade.status === 'open' ? '—' : formatPrice(trade.exitPrice)}
+                  </span>
+                  <span className="text-[var(--text-muted)]">Miktar: {trade.quantity}</span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap gap-1 min-w-0">
+                    {trade.strategy && <Badge variant="neutral">{trade.strategy}</Badge>}
+                    {trade.ruleComplianceScore !== null && (
+                      <Badge
+                        variant={
+                          trade.ruleComplianceScore >= 80
+                            ? 'profit'
+                            : trade.ruleComplianceScore >= 50
+                              ? 'warning'
+                              : 'loss'
+                        }
+                      >
+                        %{trade.ruleComplianceScore}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="inline-flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setInspectTrade(trade)}
+                      className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] cursor-pointer"
+                      aria-label="Detayları incele"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTrade(trade);
+                        setFormOpen(true);
+                      }}
+                      className="p-2 rounded-lg text-[var(--text-muted)] hover:text-sky-400 bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] cursor-pointer"
+                      aria-label="Düzenle"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === trade.id}
+                      onClick={() => handleDelete(trade)}
+                      className="p-2 rounded-lg text-[var(--text-muted)] hover:text-rose-400 bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] cursor-pointer"
+                      aria-label="Sil"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+
+          {/* Desktop Table (md+) */}
+          <Card padding="none" className="hidden md:block overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
                   <th className="py-3 px-4 font-medium">
@@ -600,6 +711,7 @@ function TradesJournalContent() {
             </table>
           </div>
         </Card>
+        </>
       )}
 
       {/* Trade Inspector Modal */}

@@ -35,6 +35,28 @@ export function formatUSD(
   })}`;
 }
 
+/**
+ * Compact USD format tailored for tight mobile calendar tiles (e.g. +$1.2K, -$425, +$2K)
+ * so digits never clip into "+$1..." on 360px-430px phone screens.
+ */
+export function formatCompactCalendarUSD(amount: number, showSign = true): string {
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? '-' : showSign && amount > 0 ? '+' : '';
+
+  if (abs >= 1_000_000) {
+    const val = (abs / 1_000_000).toFixed(1).replace(/\.0$/, '');
+    return `${sign}$${val}M`;
+  }
+  if (abs >= 10_000) {
+    return `${sign}$${Math.round(abs / 1_000)}K`;
+  }
+  if (abs >= 1_000) {
+    const val = (abs / 1_000).toFixed(1).replace(/\.0$/, '');
+    return `${sign}$${val}K`;
+  }
+  return `${sign}$${Math.round(abs)}`;
+}
+
 export function formatPercent(
   value: number,
   options?: { showSign?: boolean; decimals?: number }

@@ -243,25 +243,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-16 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-14 sm:h-16 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden h-9 w-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="lg:hidden h-9 w-9 shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               aria-label="Menüyü aç"
             >
               <Menu className="h-4 w-4" />
             </button>
 
             {/* Account Filter Select */}
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
               <span className="hidden sm:inline text-xs text-[var(--text-muted)] shrink-0">Portföy:</span>
               <select
                 value={selectedAccountId}
                 onChange={(e) => setSelectedAccountId(e.target.value)}
                 aria-label="Portföy seçimi"
-                className="input-base !py-1.5 !px-3 !text-xs font-medium max-w-[200px] sm:max-w-[240px]"
+                className="input-base !py-1.5 !px-2.5 sm:!px-3 !text-xs font-medium w-full sm:w-[230px] min-w-0"
               >
                 <option value="all">Tüm Portföyler ({accounts.length})</option>
                 {accounts.map((acc) => (
@@ -273,7 +273,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isDemoMode && (
               <div className="hidden md:flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-400">
                 <Sparkles className="h-3.5 w-3.5" />
@@ -293,8 +293,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
 
             <Link href="/islemler?yeni=1">
-              <Button size="sm">
-                <Plus className="h-3.5 w-3.5" />
+              <Button size="sm" className="!px-2.5 sm:!px-3" aria-label="Yeni İşlem">
+                <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span className="hidden sm:inline">Yeni İşlem</span>
               </Button>
             </Link>
@@ -302,7 +302,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={toggleTheme}
-              className="h-9 w-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+              className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
               aria-label="Tema değiştir"
               title={theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
             >
@@ -333,7 +333,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         {/* Main View */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
+        <main className="flex-1 px-3 py-4 pb-24 sm:p-6 lg:pb-6 max-w-[1440px] w-full mx-auto">
+          {children}
+        </main>
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav
+          aria-label="Mobil alt menü"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid grid-cols-5 h-15">
+            {[
+              { href: '/dashboard', label: 'Panel', icon: LayoutDashboard },
+              { href: '/islemler', label: 'İşlemler', icon: ListOrdered },
+              { href: '/takvim', label: 'Takvim', icon: CalendarDays },
+              { href: '/hesaplayici', label: 'Hesapla', icon: Calculator },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    'flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors',
+                    active ? 'text-emerald-500' : 'text-[var(--text-muted)]'
+                  )}
+                >
+                  <Icon className="h-4.5 w-4.5" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-[var(--text-muted)] active:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Menu className="h-4.5 w-4.5" />
+              <span>Menü</span>
+            </button>
+          </div>
+        </nav>
       </div>
     </div>
   );

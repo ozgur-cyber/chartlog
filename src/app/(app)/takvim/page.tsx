@@ -12,7 +12,15 @@ import {
   Plus,
 } from 'lucide-react';
 import { useData } from '@/context/DataContext';
-import { cn, formatDateTR, formatPrice, formatRR, formatUSD, getDayKey } from '@/lib/format';
+import {
+  cn,
+  formatCompactCalendarUSD,
+  formatDateTR,
+  formatPrice,
+  formatRR,
+  formatUSD,
+  getDayKey,
+} from '@/lib/format';
 import { Badge, Button, Card, Modal } from '@/components/ui/Primitives';
 import { MARKET_LABELS, type Trade } from '@/types';
 
@@ -151,14 +159,14 @@ export default function PnLCalendarPage() {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Aylık Kâr-Zarar Takvimi</h1>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Günlük net USD kâr/zarar performansınızı inceleyin; detay görmek için bir güne tıklayın.
+            Günlük net USD kâr/zarar performansınızı inceleyin; detay görmek için bir güne dokunun.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between sm:justify-end gap-2">
           <Button variant="secondary" size="sm" onClick={goToday}>
             Bugün
           </Button>
-          <div className="flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+          <div className="flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 flex-1 sm:flex-initial justify-between">
             <button
               type="button"
               onClick={goPrevMonth}
@@ -167,7 +175,7 @@ export default function PnLCalendarPage() {
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <span className="px-3 text-xs font-semibold min-w-[120px] text-center">
+            <span className="px-2 sm:px-3 text-xs font-semibold min-w-[104px] sm:min-w-[120px] text-center">
               {MONTHS_TR[month]} {year}
             </span>
             <button
@@ -183,14 +191,14 @@ export default function PnLCalendarPage() {
       </div>
 
       {/* Monthly KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         <Card padding="sm">
-          <p className="text-[11px] font-medium text-[var(--text-muted)]">
+          <p className="text-[11px] font-medium text-[var(--text-muted)] truncate">
             {MONTHS_TR[month]} Net P&amp;L
           </p>
           <p
             className={cn(
-              'font-num text-xl font-bold mt-1',
+              'font-num text-base sm:text-xl font-bold mt-1',
               monthSummary.totalPnl > 0
                 ? 'text-emerald-500'
                 : monthSummary.totalPnl < 0
@@ -202,128 +210,197 @@ export default function PnLCalendarPage() {
           </p>
         </Card>
         <Card padding="sm">
-          <p className="text-[11px] font-medium text-[var(--text-muted)]">Aylık İşlem Sayısı</p>
-          <p className="font-num text-xl font-bold mt-1">{monthSummary.totalTrades}</p>
+          <p className="text-[11px] font-medium text-[var(--text-muted)] truncate">Aylık İşlem</p>
+          <p className="font-num text-base sm:text-xl font-bold mt-1">{monthSummary.totalTrades}</p>
         </Card>
         <Card padding="sm">
-          <p className="text-[11px] font-medium text-[var(--text-muted)]">Kârlı Günler</p>
-          <p className="font-num text-xl font-bold mt-1 text-emerald-500 flex items-center gap-1.5">
-            <TrendingUp className="h-4 w-4" />
+          <p className="text-[11px] font-medium text-[var(--text-muted)] truncate">Kârlı Günler</p>
+          <p className="font-num text-base sm:text-xl font-bold mt-1 text-emerald-500 flex items-center gap-1.5">
+            <TrendingUp className="h-4 w-4 shrink-0" />
             {monthSummary.profitDays} gün
           </p>
         </Card>
         <Card padding="sm">
-          <p className="text-[11px] font-medium text-[var(--text-muted)]">Zararlı Günler</p>
-          <p className="font-num text-xl font-bold mt-1 text-rose-400 flex items-center gap-1.5">
-            <TrendingDown className="h-4 w-4" />
+          <p className="text-[11px] font-medium text-[var(--text-muted)] truncate">Zararlı Günler</p>
+          <p className="font-num text-base sm:text-xl font-bold mt-1 text-rose-400 flex items-center gap-1.5">
+            <TrendingDown className="h-4 w-4 shrink-0" />
             {monthSummary.lossDays} gün
           </p>
         </Card>
       </div>
 
-      {/* Calendar Grid */}
-      <Card padding="sm" className="overflow-x-auto">
-        <div className="min-w-[640px]">
-          <div className="grid grid-cols-7 gap-2 mb-2">
-            {DAYS_HEADER.map((d) => (
-              <div
-                key={d}
-                className="text-center text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] py-1.5"
-              >
-                {d}
-              </div>
-            ))}
-          </div>
+      {/* Fully Responsive Calendar Grid (fits 360px+ mobile screens without horizontal cutoff) */}
+      <Card padding="sm" className="!p-2.5 sm:!p-4">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-1.5 sm:mb-2">
+          {DAYS_HEADER.map((d) => (
+            <div
+              key={d}
+              className="text-center text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] py-1"
+            >
+              {d}
+            </div>
+          ))}
+        </div>
 
-          <div className="grid grid-cols-7 gap-2">
-            {calendarCells.map((cell, idx) => {
-              if (!cell.dayNumber || !cell.key) {
-                return (
-                  <div
-                    key={`empty-${idx}`}
-                    className="h-24 sm:h-28 rounded-xl bg-[var(--bg-surface-alt)]/35 border border-transparent"
-                  />
-                );
-              }
-
-              const hasData = Boolean(cell.data);
-              const pnl = cell.data?.netPnl ?? 0;
-              const isProfit = hasData && pnl > 0;
-              const isLoss = hasData && pnl < 0;
-              const isToday = cell.key === todayKey;
-
-              // Dynamic intensity based on relative P&L magnitude
-              const ratio =
-                monthSummary.maxDayAbs > 0 ? Math.min(1, Math.abs(pnl) / monthSummary.maxDayAbs) : 0;
-              const intensityClass = isProfit
-                ? ratio > 0.6
-                  ? 'bg-emerald-500/20 border-emerald-500/40 hover:bg-emerald-500/25'
-                  : 'bg-emerald-500/10 border-emerald-500/25 hover:bg-emerald-500/15'
-                : isLoss
-                  ? ratio > 0.6
-                    ? 'bg-rose-500/20 border-rose-500/40 hover:bg-rose-500/25'
-                    : 'bg-rose-500/10 border-rose-500/25 hover:bg-rose-500/15'
-                  : 'bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]';
-
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+          {calendarCells.map((cell, idx) => {
+            if (!cell.dayNumber || !cell.key) {
               return (
-                <button
-                  key={cell.key}
-                  type="button"
-                  onClick={() => hasData && setSelectedDayKey(cell.key)}
-                  className={cn(
-                    'h-24 sm:h-28 rounded-xl border p-2.5 flex flex-col justify-between text-left transition-all',
-                    intensityClass,
-                    hasData ? 'cursor-pointer' : 'cursor-default',
-                    isToday && 'ring-1 ring-emerald-500/70'
-                  )}
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <span
-                      className={cn(
-                        'font-num text-xs font-semibold',
-                        isToday
-                          ? 'text-emerald-500'
-                          : hasData
-                            ? 'text-[var(--text-primary)]'
-                            : 'text-[var(--text-muted)]'
-                      )}
-                    >
-                      {cell.dayNumber}
-                    </span>
-                    {cell.data && (
-                      <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-black/20 text-[var(--text-secondary)]">
+                <div
+                  key={`empty-${idx}`}
+                  className="min-h-[60px] sm:h-28 rounded-lg sm:rounded-xl bg-[var(--bg-surface-alt)]/35 border border-transparent"
+                />
+              );
+            }
+
+            const hasData = Boolean(cell.data);
+            const pnl = cell.data?.netPnl ?? 0;
+            const isProfit = hasData && pnl > 0;
+            const isLoss = hasData && pnl < 0;
+            const isToday = cell.key === todayKey;
+
+            // Dynamic intensity based on relative P&L magnitude
+            const ratio =
+              monthSummary.maxDayAbs > 0 ? Math.min(1, Math.abs(pnl) / monthSummary.maxDayAbs) : 0;
+            const intensityClass = isProfit
+              ? ratio > 0.6
+                ? 'bg-emerald-500/20 border-emerald-500/40 hover:bg-emerald-500/25'
+                : 'bg-emerald-500/10 border-emerald-500/25 hover:bg-emerald-500/15'
+              : isLoss
+                ? ratio > 0.6
+                  ? 'bg-rose-500/20 border-rose-500/40 hover:bg-rose-500/25'
+                  : 'bg-rose-500/10 border-rose-500/25 hover:bg-rose-500/15'
+                : 'bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]';
+
+            return (
+              <button
+                key={cell.key}
+                type="button"
+                onClick={() => hasData && setSelectedDayKey(cell.key)}
+                className={cn(
+                  'min-h-[60px] sm:h-28 rounded-lg sm:rounded-xl border p-1 sm:p-2.5 flex flex-col justify-between text-left transition-all min-w-0',
+                  intensityClass,
+                  hasData ? 'cursor-pointer active:scale-[0.97]' : 'cursor-default',
+                  isToday && 'ring-1 ring-emerald-500/70'
+                )}
+              >
+                <div className="flex items-center justify-between w-full gap-0.5">
+                  <span
+                    className={cn(
+                      'font-num text-[10px] sm:text-xs font-semibold leading-none',
+                      isToday
+                        ? 'text-emerald-500'
+                        : hasData
+                          ? 'text-[var(--text-primary)]'
+                          : 'text-[var(--text-muted)]'
+                    )}
+                  >
+                    {cell.dayNumber}
+                  </span>
+                  {cell.data && (
+                    <>
+                      <span className="sm:hidden font-num text-[9px] text-[var(--text-muted)] leading-none">
+                        {cell.data.trades.length}x
+                      </span>
+                      <span className="hidden sm:inline text-[10px] font-medium px-1.5 py-0.5 rounded bg-black/20 text-[var(--text-secondary)]">
                         {cell.data.trades.length} işl.
                       </span>
-                    )}
-                  </div>
-
-                  {cell.data ? (
-                    <div>
-                      <p
-                        className={cn(
-                          'font-num text-sm sm:text-[15px] font-bold tracking-tight truncate',
-                          isProfit
-                            ? 'text-emerald-400'
-                            : isLoss
-                              ? 'text-rose-400'
-                              : 'text-[var(--text-primary)]'
-                        )}
-                      >
-                        {formatUSD(pnl, { showSign: true, decimals: Math.abs(pnl) >= 1000 ? 0 : 2 })}
-                      </p>
-                      <p className="text-[10px] text-[var(--text-muted)] mt-0.5">
-                        {cell.data.wins}K / {cell.data.losses}Z
-                      </p>
-                    </div>
-                  ) : (
-                    <span className="text-[10px] text-[var(--text-muted)]/50">—</span>
+                    </>
                   )}
-                </button>
-              );
-            })}
-          </div>
+                </div>
+
+                {cell.data ? (
+                  <div className="w-full min-w-0">
+                    {/* Mobile compact exact label: never truncates digits */}
+                    <p
+                      className={cn(
+                        'sm:hidden font-num text-[10px] font-bold tracking-tighter leading-tight whitespace-nowrap text-center',
+                        isProfit
+                          ? 'text-emerald-400'
+                          : isLoss
+                            ? 'text-rose-400'
+                            : 'text-[var(--text-primary)]'
+                      )}
+                    >
+                      {formatCompactCalendarUSD(pnl, true)}
+                    </p>
+                    {/* Desktop full USD label */}
+                    <p
+                      className={cn(
+                        'hidden sm:block font-num text-sm md:text-[15px] font-bold tracking-tight truncate',
+                        isProfit
+                          ? 'text-emerald-400'
+                          : isLoss
+                            ? 'text-rose-400'
+                            : 'text-[var(--text-primary)]'
+                      )}
+                    >
+                      {formatUSD(pnl, { showSign: true, decimals: Math.abs(pnl) >= 1000 ? 0 : 2 })}
+                    </p>
+                    <p className="hidden sm:block text-[10px] text-[var(--text-muted)] mt-0.5">
+                      {cell.data.wins}K / {cell.data.losses}Z
+                    </p>
+                  </div>
+                ) : (
+                  <span className="text-[10px] text-[var(--text-muted)]/40 text-center sm:text-left">
+                    —
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </Card>
+
+      {/* Mobile Active Trading Days List (full exact USD details on narrow screens) */}
+      <div className="sm:hidden space-y-2">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1">
+          {MONTHS_TR[month]} İşlem Günleri (Detay için dokunun)
+        </h2>
+        {calendarCells.filter((c) => c.data && c.key).length === 0 ? (
+          <Card padding="sm" className="text-center text-xs text-[var(--text-muted)] py-6">
+            Bu ayda henüz kapalı işlem kaydı yok.
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {calendarCells
+              .filter((c): c is typeof c & { key: string; data: NonNullable<typeof c.data> } =>
+                Boolean(c.data && c.key)
+              )
+              .reverse()
+              .map((cell) => (
+                <button
+                  key={`agenda-${cell.key}`}
+                  type="button"
+                  onClick={() => setSelectedDayKey(cell.key)}
+                  className="w-full surface-card rounded-xl px-3.5 py-3 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition-transform cursor-pointer"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      {formatDateTR(cell.key)}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      {cell.data.trades.length} işlem · {cell.data.wins} Kazanç / {cell.data.losses}{' '}
+                      Kayıp
+                    </p>
+                  </div>
+                  <span
+                    className={cn(
+                      'font-num text-sm font-bold',
+                      cell.data.netPnl > 0
+                        ? 'text-emerald-500'
+                        : cell.data.netPnl < 0
+                          ? 'text-rose-400'
+                          : 'text-[var(--text-primary)]'
+                    )}
+                  >
+                    {formatUSD(cell.data.netPnl, { showSign: true })}
+                  </span>
+                </button>
+              ))}
+          </div>
+        )}
+      </div>
 
       {/* Day Trades Detail Modal */}
       <Modal
