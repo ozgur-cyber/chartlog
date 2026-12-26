@@ -70,7 +70,11 @@ export async function uploadTradeScreenshot(
     return { url, path: `demo/${Date.now()}-${file.name}` };
   }
 
-  const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+  const sanitizedName =
+    file.name
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .replace(/\.{2,}/g, '.')
+      .slice(0, 120) || 'screenshot';
   const path = `users/${uid}/trades/${Date.now()}-${sanitizedName}`;
 
   const { error: uploadError } = await supabase.storage
@@ -109,14 +113,12 @@ export async function deleteAllUserScreenshots(uid: string): Promise<void> {
   const folder = `users/${uid}/trades`;
 
   try {
-    let hasMore = true;
-    while (hasMore) {
+    for (let page = 0; page < 50; page++) {
       const { data: files, error } = await supabase.storage
         .from(SUPABASE_SCREENSHOT_BUCKET)
         .list(folder, { limit: 100 });
 
       if (error || !files || files.length === 0) {
-        hasMore = false;
         break;
       }
 
@@ -125,12 +127,16 @@ export async function deleteAllUserScreenshots(uid: string): Promise<void> {
         .map((f) => `${folder}/${f.name}`);
 
       if (paths.length === 0) {
-        hasMore = false;
         break;
       }
 
-      await supabase.storage.from(SUPABASE_SCREENSHOT_BUCKET).remove(paths);
-      hasMore = files.length === 100;
+      const { error: removeError } = await supabase.storage
+        .from(SUPABASE_SCREENSHOT_BUCKET)
+        .remove(paths);
+
+      if (removeError || files.length < 100) {
+        break;
+      }
     }
   } catch {
     // Best-effort cleanup before account deletion

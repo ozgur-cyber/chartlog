@@ -112,6 +112,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setTrades([]);
       setTags([]);
       setPlaybooks([]);
+      setSelectedAccountId('all');
       setLoading(false);
       return;
     }
@@ -136,6 +137,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         setTags(tagList);
         setPlaybooks(pbList);
       }
+    } catch (error) {
+      console.error('Veriler yüklenirken hata oluştu:', error);
     } finally {
       setLoading(false);
     }
@@ -154,10 +157,18 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authLoading, refreshAll]);
 
+  const effectiveSelectedAccountId = useMemo(
+    () =>
+      selectedAccountId === 'all' || accounts.some((a) => a.id === selectedAccountId)
+        ? selectedAccountId
+        : 'all',
+    [accounts, selectedAccountId]
+  );
+
   const filteredTradesByAccount = useMemo(() => {
-    if (selectedAccountId === 'all') return trades;
-    return trades.filter((t) => t.accountId === selectedAccountId);
-  }, [trades, selectedAccountId]);
+    if (effectiveSelectedAccountId === 'all') return trades;
+    return trades.filter((t) => t.accountId === effectiveSelectedAccountId);
+  }, [trades, effectiveSelectedAccountId]);
 
   // Accounts CRUD
   const addAccount = useCallback(
@@ -436,7 +447,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         trades,
         tags,
         playbooks,
-        selectedAccountId,
+        selectedAccountId: effectiveSelectedAccountId,
         setSelectedAccountId,
         filteredTradesByAccount,
         loading,

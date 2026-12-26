@@ -180,6 +180,7 @@ function mapPlaybookRow(row: PlaybookRow): Playbook {
 }
 
 function buildTradeInsertRow(uid: string, data: TradeInput) {
+  const screenshotPath = data.screenshotPath ? data.screenshotPath.slice(0, 512) : null;
   return {
     user_id: uid,
     account_id: data.accountId,
@@ -204,8 +205,12 @@ function buildTradeInsertRow(uid: string, data: TradeInput) {
     mistakes: (data.mistakes ?? []).slice(0, 20),
     pre_trade_notes: clampString(data.preTradeNotes, 5000),
     post_trade_notes: clampString(data.postTradeNotes, 5000),
-    screenshot_url: data.screenshotUrl ? data.screenshotUrl.slice(0, 2048) : null,
-    screenshot_path: data.screenshotPath ? data.screenshotPath.slice(0, 512) : null,
+    screenshot_url: screenshotPath
+      ? null
+      : data.screenshotUrl
+        ? data.screenshotUrl.slice(0, 2048)
+        : null,
+    screenshot_path: screenshotPath,
     playbook_id: data.playbookId || null,
     checked_rule_ids: (data.checkedRuleIds ?? []).slice(0, 50),
     rule_compliance_score:
@@ -372,11 +377,16 @@ export async function updateTrade(
   if (data.postTradeNotes !== undefined) {
     payload.post_trade_notes = clampString(data.postTradeNotes, 5000);
   }
-  if (data.screenshotUrl !== undefined) {
-    payload.screenshot_url = data.screenshotUrl ? data.screenshotUrl.slice(0, 2048) : null;
-  }
   if (data.screenshotPath !== undefined) {
-    payload.screenshot_path = data.screenshotPath ? data.screenshotPath.slice(0, 512) : null;
+    const normalizedPath = data.screenshotPath ? data.screenshotPath.slice(0, 512) : null;
+    payload.screenshot_path = normalizedPath;
+    if (normalizedPath) {
+      payload.screenshot_url = null;
+    } else if (data.screenshotUrl !== undefined) {
+      payload.screenshot_url = data.screenshotUrl ? data.screenshotUrl.slice(0, 2048) : null;
+    }
+  } else if (data.screenshotUrl !== undefined) {
+    payload.screenshot_url = data.screenshotUrl ? data.screenshotUrl.slice(0, 2048) : null;
   }
   if (data.playbookId !== undefined) payload.playbook_id = data.playbookId || null;
   if (data.checkedRuleIds !== undefined) {
@@ -427,7 +437,11 @@ export async function batchImportTrades(uid: string, trades: TradeInput[]): Prom
 
     if (error) throw error;
     if (data) {
-      created.push(...(data as TradeRow[]).map((row) => mapTradeRow(row)));
+      created.push(
+        ...(data as TradeRow[]).map((row, idx) =>
+          mapTradeRow(row, chunk[idx]?.screenshotUrl ?? undefined)
+        )
+      );
     }
   }
 
