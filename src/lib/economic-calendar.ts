@@ -9,6 +9,11 @@ export interface EconomicCalendarEvent {
   forecast: string;
   previous: string;
   actual: string;
+  actualNum?: number | null;
+  forecastNum?: number | null;
+  previousNum?: number | null;
+  period?: string;
+  source?: string;
 }
 
 export interface EconomicCalendarResponse {
@@ -48,22 +53,27 @@ interface TranslationRule {
 
 const TRANSLATION_RULES: TranslationRule[] = [
   {
-    pattern: /non-?farm employment change/i,
+    pattern: /non-?\s*farm\s*(employment change|payrolls)/i,
     tr: 'Tarım Dışı İstihdam (NFP)',
     note: 'Beklentiden yüksek gelirse USD güçlenir; XAUUSD, EURUSD ve endekslerde sert volatilite yaratır.',
   },
   {
-    pattern: /adp non-?farm employment change|adp weekly employment change/i,
+    pattern: /adp non-?\s*farm|adp (weekly )?employment change/i,
     tr: 'ADP Özel Sektör İstihdam Değişimi',
     note: 'NFP öncesi öncü istihdam verisidir; beklenti üstü veri USD için pozitif algılanır.',
   },
   {
     pattern: /core pce price index/i,
-    tr: 'Çekirdek PCE Fiyat Endeksi (Fed Enflasyon Göstergesi)',
+    tr: 'Çekirdek PCE Fiyat Endeksi (Fed Enflasyon)',
     note: 'Fed’in en yakından izlediği enflasyon verisidir. Yüksek gelmesi faiz indirimi beklentisini azaltır ve USD’yi destekler.',
   },
   {
-    pattern: /core cpi/i,
+    pattern: /pce price index/i,
+    tr: 'PCE Fiyat Endeksi',
+    note: 'ABD kişisel tüketim harcamaları enflasyon verisidir.',
+  },
+  {
+    pattern: /core cpi|core inflation rate/i,
     tr: 'Çekirdek TÜFE (Enflasyon)',
     note: 'Gıda ve enerji hariç enflasyon. Beklenti üstü veri genellikle USD’yi güçlendirir, Altın üzerinde baskı kurar.',
   },
@@ -78,7 +88,7 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'Japonya Merkez Bankası çekirdek enflasyon göstergesidir.',
   },
   {
-    pattern: /\bcpi\b/i,
+    pattern: /\bcpi\b|inflation rate/i,
     tr: 'TÜFE (Tüketici Fiyat Endeksi)',
     note: 'Ana enflasyon verisi. Beklentiden yüksek veri faiz artışı/sıkı duruş beklentisiyle ilgili para birimini güçlendirir.',
   },
@@ -93,7 +103,7 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'Üretici enflasyonu; beklenti üstü veri USD için pozitif fiyatlanabilir.',
   },
   {
-    pattern: /fomc statement|federal funds rate/i,
+    pattern: /fomc statement|federal funds rate|fed interest rate/i,
     tr: 'FOMC Faiz Kararı ve Açıklaması',
     note: 'Piyasanın en kritik olayıdır. Karar ve metindeki ton tüm USD, Altın, Kripto ve endekslerde sert hareket yaratır.',
   },
@@ -103,7 +113,7 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'Soru-cevap sırasındaki şahin/güvercin mesajlar yönü aniden tersine çevirebilir.',
   },
   {
-    pattern: /fomc meeting minutes/i,
+    pattern: /fomc (meeting )?minutes/i,
     tr: 'FOMC Toplantı Tutanakları',
     note: 'Fed üyelerinin faiz patikasına dair görüş ayrılıklarını gösterir.',
   },
@@ -113,9 +123,13 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'Faiz ve enflasyon vurguları USD ve Altın’da ani iğneler oluşturabilir.',
   },
   {
-    pattern: /unemployment claims/i,
+    pattern: /initial jobless claims|unemployment claims/i,
     tr: 'Haftalık İşsizlik Maaşı Başvuruları',
     note: 'Beklentiden düşük başvuru güçlü işgücü piyasası anlamına gelir ve USD’yi destekler.',
+  },
+  {
+    pattern: /continuing jobless claims/i,
+    tr: 'Devam Eden İşsizlik Başvuruları',
   },
   {
     pattern: /unemployment rate/i,
@@ -128,12 +142,12 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'Ücret enflasyonunu ölçer; yüksek artış enflasyon riski nedeniyle USD’yi güçlendirebilir.',
   },
   {
-    pattern: /final gdp price index/i,
-    tr: 'Nihai GSYH Fiyat Endeksi',
+    pattern: /gdp price index/i,
+    tr: 'GSYH Fiyat Endeksi',
     note: 'Ekonomideki genel fiyat baskısını ölçen çeyreklik deflatördür.',
   },
   {
-    pattern: /advance gdp|prelim gdp|final gdp|\bgdp\b/i,
+    pattern: /gdp growth rate|advance gdp|prelim gdp|final gdp|\bgdp\b/i,
     tr: 'GSYH (Ekonomik Büyüme)',
     note: 'Ülke ekonomisinin büyüme hızı. Beklentinin üzerinde büyüme ilgili para birimini destekler.',
   },
@@ -158,14 +172,19 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'ABD ekonomisinin büyük kısmını oluşturan hizmet sektörünün öncü göstergesidir.',
   },
   {
-    pattern: /flash manufacturing pmi/i,
-    tr: 'Öncü İmalat PMI',
+    pattern: /manufacturing pmi/i,
+    tr: 'İmalat PMI',
     note: '50 üzeri değerler sektörel genişlemeye işaret eder.',
   },
   {
-    pattern: /flash services pmi/i,
-    tr: 'Öncü Hizmet PMI',
+    pattern: /services pmi/i,
+    tr: 'Hizmet PMI',
     note: 'Hizmet sektöründeki aktivite hızını ölçer.',
+  },
+  {
+    pattern: /michigan consumer sentiment/i,
+    tr: 'Michigan Tüketici Güveni',
+    note: 'ABD tüketicisinin güven ve enflasyon beklentisini ölçen önemli göstergedir.',
   },
   {
     pattern: /cb consumer confidence/i,
@@ -178,7 +197,7 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'Hanehalkı harcama eğiliminin öncü göstergesidir.',
   },
   {
-    pattern: /core durable goods orders/i,
+    pattern: /core durable goods orders|durable goods orders ex/i,
     tr: 'Çekirdek Dayanıklı Mal Siparişleri',
     note: 'Ulaşım hariç uzun ömürlü mal siparişleridir; sanayi talebini gösterir.',
   },
@@ -194,6 +213,36 @@ const TRANSLATION_RULES: TranslationRule[] = [
   {
     pattern: /personal spending/i,
     tr: 'Kişisel Harcamalar',
+    note: 'ABD tüketici harcamalarının aylık değişimini gösterir; GSYH için öncü göstergedir.',
+  },
+  {
+    pattern: /goods trade balance|balance of trade|trade balance/i,
+    tr: 'Dış Ticaret Dengesi',
+    note: 'İhracat ile ithalat arasındaki farkı ölçer; açığın daralması para birimini destekler.',
+  },
+  {
+    pattern: /retail inventories/i,
+    tr: 'Perakende Stokları',
+  },
+  {
+    pattern: /wholesale inventories/i,
+    tr: 'Toptan Satış Stokları',
+  },
+  {
+    pattern: /dallas fed manufacturing/i,
+    tr: 'Dallas Fed İmalat Endeksi',
+  },
+  {
+    pattern: /chicago pmi/i,
+    tr: 'Chicago PMI',
+  },
+  {
+    pattern: /case-?shiller.*home price/i,
+    tr: 'S&P/Case-Shiller Konut Fiyat Endeksi',
+  },
+  {
+    pattern: /pending home sales/i,
+    tr: 'Askıdaki Konut Satışları',
   },
   {
     pattern: /new home sales/i,
@@ -204,12 +253,17 @@ const TRANSLATION_RULES: TranslationRule[] = [
     tr: 'Mevcut Konut Satışları',
   },
   {
-    pattern: /crude oil inventories/i,
-    tr: 'Ham Petrol Stokları',
+    pattern: /api crude oil stock/i,
+    tr: 'API Haftalık Ham Petrol Stokları',
+    note: 'Enerji piyasaları ve WTI/Brent petrol fiyatlarında kısa vadeli hareketlilik yaratabilir.',
+  },
+  {
+    pattern: /eia crude oil|crude oil inventories|crude oil stocks/i,
+    tr: 'EIA Ham Petrol Stokları',
     note: 'Beklentiden fazla stok artışı petrol (WTI/Brent) fiyatları üzerinde baskı yaratabilir.',
   },
   {
-    pattern: /natural gas storage/i,
+    pattern: /natural gas storage|natural gas stocks/i,
     tr: 'Doğal Gaz Stokları',
   },
   {
@@ -218,20 +272,20 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'İşgücü talebini ölçer; yüksek veri sıkı istihdam piyasası olarak USD’yi destekler.',
   },
   {
+    pattern: /mba.*mortgage|mba.*rate|mba.*applications/i,
+    tr: 'MBA Mortgage Başvuruları / Faizi',
+  },
+  {
     pattern: /monetary policy meeting minutes/i,
     tr: 'Para Politikası Toplantı Tutanakları',
   },
   {
-    pattern: /boc summary of deliberations/i,
-    tr: 'Kanada Merkez Bankası (BOC) Tutanak Özeti',
-  },
-  {
-    pattern: /boj gov .* speaks/i,
-    tr: 'Japonya Merkez Bankası (BOJ) Başkanı Konuşması',
+    pattern: /boj .*speaks/i,
+    tr: 'Japonya Merkez Bankası (BOJ) Konuşması',
     note: 'Faiz ve yen müdahalesi sinyalleri USDJPY’de sert hareket yaratabilir.',
   },
   {
-    pattern: /ecb press conference|main refinancing rate/i,
+    pattern: /ecb press conference|ecb interest rate|main refinancing rate/i,
     tr: 'ECB Faiz Kararı / Basın Toplantısı',
     note: 'Euro Bölgesi para politikası kararı; EUR paritelerinde yüksek volatilite oluşturur.',
   },
@@ -241,40 +295,20 @@ const TRANSLATION_RULES: TranslationRule[] = [
     note: 'İlgili piyasada likidite düşük olabilir; ani spread açılmalarına dikkat edin.',
   },
   {
-    pattern: /current account/i,
-    tr: 'Cari İşlemler Dengesi',
-  },
-  {
-    pattern: /loan prime rate/i,
-    tr: 'Kredi Faiz Oranı (LPR)',
-  },
-  {
-    pattern: /richmond manufacturing index/i,
-    tr: 'Richmond İmalat Endeksi',
-  },
-  {
     pattern: /housing starts/i,
     tr: 'Konut Başlangıçları',
   },
   {
-    pattern: /import prices/i,
-    tr: 'İthalat Fiyatları',
-  },
-  {
-    pattern: /private sector credit/i,
-    tr: 'Özel Sektör Kredi Büyümesi',
-  },
-  {
-    pattern: /api weekly statistical bulletin/i,
-    tr: 'API Haftalık Petrol Stok Raporu',
+    pattern: /building permits/i,
+    tr: 'İnşaat İzinleri',
   },
 ];
 
 export function translateEvent(title: string): { trTitle: string; note?: string; period?: string } {
   let period: string | undefined;
-  if (/\bm\/m\b/i.test(title)) period = 'Aylık';
-  else if (/\bq\/q\b/i.test(title)) period = 'Çeyreklik';
-  else if (/\by\/y\b/i.test(title)) period = 'Yıllık';
+  if (/\b(m\/m|mom)\b/i.test(title)) period = 'Aylık';
+  else if (/\b(q\/q|qoq)\b/i.test(title)) period = 'Çeyreklik';
+  else if (/\b(y\/y|yoy)\b/i.test(title)) period = 'Yıllık';
   else if (/\bytd\/y\b/i.test(title)) period = 'Yılbaşından Bu Yana';
 
   for (const rule of TRANSLATION_RULES) {

@@ -27,8 +27,11 @@ import {
 } from '@/lib/economic-calendar';
 import { cn } from '@/lib/format';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || 'https://nzmyjsdvyxqroxmgrbth.supabase.co';
+const SUPABASE_URL =
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || 'https://nzmyjsdvyxqroxmgrbth.supabase.co';
 const CALENDAR_ENDPOINT = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/economic-calendar`;
+
+type TimeScope = 'upcoming' | 'released' | 'all';
 
 const IMPACT_META: Record<
   EconomicImpact,
@@ -85,6 +88,7 @@ function formatDayHeader(dayKey: string): string {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
+    year: 'numeric',
   });
 }
 
@@ -103,6 +107,21 @@ function formatEventTime(isoDate: string): string {
   return d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 }
 
+function getActualColorClass(ev: EconomicCalendarEvent): string {
+  if (!ev.actual) return 'text-[var(--text-muted)]';
+  if (
+    typeof ev.actualNum === 'number' &&
+    typeof ev.forecastNum === 'number' &&
+    !Number.isNaN(ev.actualNum) &&
+    !Number.isNaN(ev.forecastNum)
+  ) {
+    if (ev.actualNum > ev.forecastNum) return 'text-emerald-500';
+    if (ev.actualNum < ev.forecastNum) return 'text-rose-400';
+    return 'text-[var(--text-primary)]';
+  }
+  return 'text-emerald-500';
+}
+
 export default function EconomicCalendarPage() {
   const [events, setEvents] = useState<EconomicCalendarEvent[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -110,12 +129,13 @@ export default function EconomicCalendarPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Filters
+  // Filters: default to Upcoming + USD + High & Medium so screen is crisp & live!
+  const [timeScope, setTimeScope] = useState<TimeScope>('upcoming');
   const [currencyFilter, setCurrencyFilter] = useState<string>('USD');
   const [selectedImpacts, setSelectedImpacts] = useState<Record<EconomicImpact, boolean>>({
     High: true,
     Medium: true,
-    Low: true,
+    Low: false,
     Holiday: true,
   });
   const [selectedDay, setSelectedDay] = useState<string>('all');
@@ -135,7 +155,7 @@ export default function EconomicCalendarPage() {
     setError(null);
 
     try {
-      const res = await fetch(CALENDAR_ENDPOINT, { cache: 'no-store' });
+      const res = await fetch(`${CALENDAR_ENDPOINT}?fresh=1`, { cache: 'no-store' });
       if (!res.ok) {
         throw new Error(`Sunucu yanıtı: ${res.status}`);
       }
@@ -143,7 +163,9 @@ export default function EconomicCalendarPage() {
       setEvents(Array.isArray(data.events) ? data.events : []);
       setUpdatedAt(data.updatedAt || new Date().toISOString());
     } catch {
-      setError('Ekonomik takvim verileri şu anda alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
+      setError(
+        'Ekonomik takvim verileri şu anda alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.'
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -165,7 +187,9 @@ export default function EconomicCalendarPage() {
         setUpdatedAt(data.updatedAt || new Date().toISOString());
       } catch {
         if (!cancelled) {
-          setError('Ekonomik takvim verileri şu anda alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
+          setError(
+            'Ekonomik takvim verileri şu anda alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.'
+          );
         }
       } finally {
         if (!cancelled) {
@@ -180,19 +204,35 @@ export default function EconomicCalendarPage() {
     };
   }, []);
 
+  const nowMs = now.getTime();
   const todayKey = useMemo(() => getLocalDayKey(now.toISOString()), [now]);
   const sessionsState = useMemo(() => getMarketSessionsStatus(now), [now]);
 
-  // Quick stats
-  const usdCount = useMemo(() => events.filter((e) => e.country === 'USD').length, [events]);
-  const highImpactUsdEvents = useMemo(
-    () => events.filter((e) => e.country === 'USD' && e.impact === 'High'),
-    [events]
+  // Quick stats (High + Medium counts for USD and All)
+  const usdRelevantCount = useMemo(
+    () =>
+      events.filter(
+        (e) =>
+          e.country === 'USD' &&
+          (e.impact === 'High' || e.impact === 'Medium') &&
+          (timeScope === 'all' ||
+            (timeScope === 'upcoming'
+              ? new Date(e.date).getTime() >= nowMs
+              : new Date(e.date).getTime() < nowMs))
+      ).length,
+    [events, timeScope, nowMs]
   );
 
-  // Next upcoming High or Medium USD event
+  const upcomingHighUsdCount = useMemo(
+    () =>
+      events.filter(
+        (e) => e.country === 'USD' && e.impact === 'High' && new Date(e.date).getTime() >= nowMs
+      ).length,
+    [events, nowMs]
+  );
+
+  // Next upcoming High-impact USD event (with fallback to next upcoming Medium USD)
   const nextCriticalUsdEvent = useMemo(() => {
-    const nowMs = now.getTime();
     const upcomingHigh = events.find(
       (e) => e.country === 'USD' && e.impact === 'High' && new Date(e.date).getTime() > nowMs
     );
@@ -200,18 +240,26 @@ export default function EconomicCalendarPage() {
 
     return (
       events.find(
-        (e) =>
-          e.country === 'USD' &&
-          (e.impact === 'Medium' || e.impact === 'Low') &&
-          new Date(e.date).getTime() > nowMs
+        (e) => e.country === 'USD' && e.impact === 'Medium' && new Date(e.date).getTime() > nowMs
       ) || null
     );
-  }, [events, now]);
+  }, [events, nowMs]);
 
-  // Available day tabs based on currency filter
+  const matchesTimeScope = useCallback(
+    (isoDate: string) => {
+      const t = new Date(isoDate).getTime();
+      if (timeScope === 'upcoming') return t >= nowMs;
+      if (timeScope === 'released') return t < nowMs;
+      return true;
+    },
+    [timeScope, nowMs]
+  );
+
+  // Available day tabs
   const availableDays = useMemo(() => {
     const dayMap = new Map<string, { hasHigh: boolean; count: number }>();
     for (const ev of events) {
+      if (!matchesTimeScope(ev.date)) continue;
       if (currencyFilter !== 'ALL' && ev.country !== currencyFilter) continue;
       if (!selectedImpacts[ev.impact]) continue;
       const key = getLocalDayKey(ev.date);
@@ -220,13 +268,15 @@ export default function EconomicCalendarPage() {
       if (ev.impact === 'High') curr.hasHigh = true;
       dayMap.set(key, curr);
     }
-    return Array.from(dayMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [events, currencyFilter, selectedImpacts]);
+    const sorted = Array.from(dayMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    return timeScope === 'released' ? sorted.reverse() : sorted;
+  }, [events, currencyFilter, selectedImpacts, matchesTimeScope, timeScope]);
 
-  // Filtered & grouped events
+  // Filtered events
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return events.filter((ev) => {
+      if (!matchesTimeScope(ev.date)) return false;
       if (currencyFilter !== 'ALL' && ev.country !== currencyFilter) return false;
       if (!selectedImpacts[ev.impact]) return false;
       if (selectedDay !== 'all' && getLocalDayKey(ev.date) !== selectedDay) return false;
@@ -237,7 +287,7 @@ export default function EconomicCalendarPage() {
       }
       return true;
     });
-  }, [events, currencyFilter, selectedImpacts, selectedDay, searchQuery]);
+  }, [events, currencyFilter, selectedImpacts, selectedDay, searchQuery, matchesTimeScope]);
 
   const groupedByDay = useMemo(() => {
     const map = new Map<string, EconomicCalendarEvent[]>();
@@ -247,29 +297,30 @@ export default function EconomicCalendarPage() {
       list.push(ev);
       map.set(key, list);
     }
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [filteredEvents]);
+    const sorted = Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    return timeScope === 'released' ? sorted.reverse() : sorted;
+  }, [filteredEvents, timeScope]);
 
   const nextUpcomingGlobalId = useMemo(() => {
-    const nowMs = now.getTime();
     return filteredEvents.find((ev) => new Date(ev.date).getTime() > nowMs)?.id || null;
-  }, [filteredEvents, now]);
+  }, [filteredEvents, nowMs]);
 
   const toggleImpact = (impact: EconomicImpact) => {
     setSelectedImpacts((prev) => ({ ...prev, [impact]: !prev[impact] }));
+    setSelectedDay('all');
   };
 
   const applyPreset = (preset: 'usd' | 'high' | 'all') => {
     setSelectedDay('all');
     if (preset === 'usd') {
       setCurrencyFilter('USD');
-      setSelectedImpacts({ High: true, Medium: true, Low: true, Holiday: true });
+      setSelectedImpacts({ High: true, Medium: true, Low: false, Holiday: true });
     } else if (preset === 'high') {
       setCurrencyFilter('ALL');
       setSelectedImpacts({ High: true, Medium: false, Low: false, Holiday: false });
     } else {
       setCurrencyFilter('ALL');
-      setSelectedImpacts({ High: true, Medium: true, Low: true, Holiday: true });
+      setSelectedImpacts({ High: true, Medium: true, Low: false, Holiday: true });
     }
   };
 
@@ -287,24 +338,24 @@ export default function EconomicCalendarPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
               Ekonomik Takvim
             </h1>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 border border-emerald-500/25 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Canlı ForexFactory
+              Canlı Piyasa Verisi
             </span>
           </div>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-            Önemli USD haberleri, etki seviyeleri ve canlı piyasa seans saatleri ({localTzLabel}).
+            Gerçekleşen veriler, önümüzdeki 15 günün kritik USD haberleri ve canlı seans saatleri ({localTzLabel}).
           </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
           {updatedAt && (
             <span className="text-[11px] text-[var(--text-muted)] font-num hidden sm:inline">
-              Güncelleme: {formatEventTime(updatedAt)}
+              Son çekim: {formatEventTime(updatedAt)}
             </span>
           )}
           <Button
@@ -333,7 +384,7 @@ export default function EconomicCalendarPage() {
                   Sıradaki Kritik USD Haberi
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Bu hafta {highImpactUsdEvents.length} kırmızı klasör USD verisi
+                  Önümüzdeki 15 günde {upcomingHighUsdCount} kırmızı klasör USD verisi
                 </p>
               </div>
             </div>
@@ -385,7 +436,7 @@ export default function EconomicCalendarPage() {
                       <span>Kalan Süre</span>
                     </div>
                     <span className="font-num text-sm sm:text-base font-bold text-emerald-500">
-                      {formatCountdown(new Date(nextCriticalUsdEvent.date).getTime(), now.getTime())}
+                      {formatCountdown(new Date(nextCriticalUsdEvent.date).getTime(), nowMs)}
                     </span>
                   </div>
 
@@ -412,11 +463,10 @@ export default function EconomicCalendarPage() {
             <div className="rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] p-3.5 space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-emerald-500">
                 <Sparkles className="h-4 w-4" />
-                <span>Bu haftanın tüm USD verileri açıklandı</span>
+                <span>Yaklaşan yüksek etkili USD verisi bulunamadı</span>
               </div>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                Aşağıda bu hafta açıklanan {highImpactUsdEvents.length} yüksek etkili USD verisinin
-                tamamını inceleyebilirsin. Gelecek haftanın takvimi Pazar akşamı otomatik yüklenir.
+                Yenile butonuna basarak güncel takvimi tekrar kontrol edebilirsin.
               </p>
             </div>
           )}
@@ -501,50 +551,33 @@ export default function EconomicCalendarPage() {
 
       {/* Filters Panel */}
       <div className="surface-card rounded-2xl p-3.5 sm:p-4 space-y-3.5">
-        {/* Row 1: Quick Presets + Search */}
+        {/* Time Scope Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => applyPreset('usd')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer',
-                currencyFilter === 'USD' && selectedImpacts.Medium
-                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
-                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <span>🇺🇸 Sadece USD</span>
-              <span className="font-num text-[10px] opacity-80">({usdCount})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => applyPreset('high')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer',
-                selectedImpacts.High && !selectedImpacts.Medium && !selectedImpacts.Low
-                  ? 'bg-rose-500/15 text-rose-400 border-rose-500/35'
-                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <span className="h-2 w-2 rounded-full bg-rose-500" />
-              <span>Sadece Kırmızı Klasör</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => applyPreset('all')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer',
-                currencyFilter === 'ALL' && selectedImpacts.Low
-                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
-                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <span>🌍 Tümü</span>
-              <span className="font-num text-[10px] opacity-80">({events.length})</span>
-            </button>
+          <div className="inline-flex rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] p-1 self-start">
+            {(
+              [
+                { id: 'upcoming', label: 'Yaklaşan Haberler' },
+                { id: 'released', label: 'Açıklananlar (Son 4 Gün)' },
+                { id: 'all', label: 'Tümü' },
+              ] as { id: TimeScope; label: string }[]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setTimeScope(tab.id);
+                  setSelectedDay('all');
+                }}
+                className={cn(
+                  'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer',
+                  timeScope === tab.id
+                    ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <div className="relative w-full sm:w-64">
@@ -553,17 +586,59 @@ export default function EconomicCalendarPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Haber ara (PCE, CPI, NFP, GDP)..."
+              placeholder="Haber ara (NFP, ISM, PCE, CPI)..."
               className="input-base !py-1.5 pl-8 !text-xs w-full"
             />
           </div>
         </div>
 
-        {/* Row 2: Impact Folder Toggles + Currency Select */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+        {/* Row 2: Quick Presets + Impact Folder Toggles + Currency Select */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-2.5 border-t border-[var(--border-subtle)]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-[var(--text-muted)] mr-1">Etki:</span>
-            {(['High', 'Medium', 'Low', 'Holiday'] as EconomicImpact[]).map((imp) => {
+            <button
+              type="button"
+              onClick={() => applyPreset('usd')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold border transition-colors cursor-pointer',
+                currencyFilter === 'USD' && selectedImpacts.Medium
+                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
+                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <span>🇺🇸 Sadece USD</span>
+              <span className="font-num text-[10px] opacity-80">({usdRelevantCount})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => applyPreset('high')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold border transition-colors cursor-pointer',
+                selectedImpacts.High && !selectedImpacts.Medium && !selectedImpacts.Low
+                  ? 'bg-rose-500/15 text-rose-400 border-rose-500/35'
+                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <span className="h-2 w-2 rounded-full bg-rose-500" />
+              <span>Kırmızı Klasör</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => applyPreset('all')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold border transition-colors cursor-pointer',
+                currencyFilter === 'ALL' && selectedImpacts.Medium
+                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
+                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <span>🌍 Tüm Birimler</span>
+            </button>
+
+            <span className="hidden sm:inline text-[var(--border-subtle)] mx-1">|</span>
+
+            {(['High', 'Medium', 'Low'] as EconomicImpact[]).map((imp) => {
               const meta = IMPACT_META[imp];
               const active = selectedImpacts[imp];
               return (
@@ -585,8 +660,7 @@ export default function EconomicCalendarPage() {
             })}
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-[var(--text-muted)] shrink-0">Para Birimi:</span>
+          <div className="flex items-center gap-2 shrink-0">
             <select
               value={currencyFilter}
               onChange={(e) => {
@@ -619,7 +693,7 @@ export default function EconomicCalendarPage() {
                   : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
               )}
             >
-              Tüm Günler
+              Tüm Günler ({filteredEvents.length})
             </button>
             {availableDays.map(([dayKey, info]) => {
               const isToday = dayKey === todayKey;
@@ -674,11 +748,17 @@ export default function EconomicCalendarPage() {
             Seçili filtrelere uygun ekonomik haber bulunamadı.
           </p>
           <p className="text-xs text-[var(--text-muted)]">
-            Tüm para birimlerini veya diğer etki seviyelerini açarak haftanın haberlerini
-            görebilirsin.
+            Diğer para birimlerini veya &quot;Tümü&quot; görünümünü seçerek tüm haberleri görebilirsin.
           </p>
-          <div className="pt-2">
-            <Button size="sm" variant="secondary" onClick={() => applyPreset('all')}>
+          <div className="pt-2 flex items-center justify-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setTimeScope('all');
+                applyPreset('all');
+              }}
+            >
               Tüm Haberleri Göster
             </Button>
           </div>
@@ -733,10 +813,13 @@ export default function EconomicCalendarPage() {
                     const meta = IMPACT_META[ev.impact];
                     const currency = CURRENCY_MAP[ev.country];
                     const translated = translateEvent(ev.title);
-                    const isPast = new Date(ev.date).getTime() < now.getTime();
                     const isNext = ev.id === nextUpcomingGlobalId;
                     const isExpanded = expandedId === ev.id;
-                    const hasDetail = Boolean(translated.note) || translated.trTitle !== ev.title;
+                    const hasDetail =
+                      Boolean(translated.note) ||
+                      translated.trTitle !== ev.title ||
+                      Boolean(ev.period);
+                    const actualColor = getActualColorClass(ev);
 
                     return (
                       <div
@@ -744,7 +827,6 @@ export default function EconomicCalendarPage() {
                         className={cn(
                           'transition-colors',
                           isNext && 'bg-emerald-500/[0.06]',
-                          isPast && !isExpanded && 'opacity-80',
                           hasDetail && 'hover:bg-[var(--bg-hover)]/60'
                         )}
                       >
@@ -791,7 +873,7 @@ export default function EconomicCalendarPage() {
                                 <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0 ml-auto" />
                               ))}
                           </div>
-                          <div className="col-span-1 text-right font-num text-xs font-bold text-emerald-500">
+                          <div className={cn('col-span-1 text-right font-num text-xs font-bold', actualColor)}>
                             {ev.actual || '—'}
                           </div>
                           <div className="col-span-1 text-right font-num text-xs font-semibold text-[var(--text-primary)]">
@@ -855,7 +937,7 @@ export default function EconomicCalendarPage() {
                                   <span className="text-[10px] text-[var(--text-muted)] block">
                                     Gerçekleşen
                                   </span>
-                                  <span className="font-num font-bold text-emerald-500">
+                                  <span className={cn('font-num font-bold', actualColor)}>
                                     {ev.actual || '—'}
                                   </span>
                                 </div>
@@ -884,14 +966,24 @@ export default function EconomicCalendarPage() {
                         {isExpanded && hasDetail && (
                           <div className="px-4 pb-3.5 pt-1 md:pl-16">
                             <div className="rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] p-3 space-y-1.5 text-xs">
-                              {translated.trTitle !== ev.title && (
-                                <p className="text-[11px] text-[var(--text-muted)]">
-                                  Orijinal başlık:{' '}
-                                  <span className="font-medium text-[var(--text-secondary)]">
-                                    {ev.title}
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--text-muted)]">
+                                {translated.trTitle !== ev.title && (
+                                  <span>
+                                    Orijinal:{' '}
+                                    <span className="font-medium text-[var(--text-secondary)]">
+                                      {ev.title}
+                                    </span>
                                   </span>
-                                </p>
-                              )}
+                                )}
+                                {ev.period && (
+                                  <span>
+                                    Dönem:{' '}
+                                    <span className="font-medium text-[var(--text-secondary)]">
+                                      {ev.period}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
                               {translated.note && (
                                 <div className="flex items-start gap-2 text-[var(--text-secondary)] leading-relaxed">
                                   <Info className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
