@@ -42,7 +42,9 @@ export default function ResetPasswordPage() {
       params.get('type') === 'recovery';
 
     if (hasRecoverySignal) {
-      setMode('update');
+      supabase.auth.getSession().then(() => {
+        setMode('update');
+      });
     }
 
     const code = params.get('code');

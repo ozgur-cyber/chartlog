@@ -22,6 +22,7 @@ import {
   MailWarning,
   RotateCcw,
   Sparkles,
+  Newspaper,
 } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { Button, Skeleton } from '@/components/ui/Primitives';
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
   { href: '/dashboard', label: 'Ana Panel', icon: LayoutDashboard },
   { href: '/islemler', label: 'İşlem Günlüğü', icon: ListOrdered },
   { href: '/takvim', label: 'Kâr-Zarar Takvimi', icon: CalendarDays },
+  { href: '/ekonomik-takvim', label: 'Ekonomik Takvim', icon: Newspaper },
   { href: '/playbook', label: 'Playbook & Kurallar', icon: BookOpenCheck },
   { href: '/hesaplayici', label: 'Risk Hesaplayıcı', icon: Calculator },
   { href: '/etiketler', label: 'Strateji & Psikoloji', icon: Tags },
@@ -347,7 +349,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               { href: '/dashboard', label: 'Panel', icon: LayoutDashboard },
               { href: '/islemler', label: 'İşlemler', icon: ListOrdered },
               { href: '/takvim', label: 'Takvim', icon: CalendarDays },
-              { href: '/hesaplayici', label: 'Hesapla', icon: Calculator },
+              { href: '/ekonomik-takvim', label: 'Haberler', icon: Newspaper },
             ].map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);

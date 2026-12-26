@@ -1,0 +1,915 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Flame,
+  Globe2,
+  Info,
+  RefreshCw,
+  Search,
+  Sparkles,
+} from 'lucide-react';
+import { Button, Skeleton } from '@/components/ui/Primitives';
+import {
+  CURRENCIES,
+  CURRENCY_MAP,
+  formatCountdown,
+  getMarketSessionsStatus,
+  translateEvent,
+  type EconomicCalendarEvent,
+  type EconomicCalendarResponse,
+  type EconomicImpact,
+} from '@/lib/economic-calendar';
+import { cn } from '@/lib/format';
+
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || 'https://nzmyjsdvyxqroxmgrbth.supabase.co';
+const CALENDAR_ENDPOINT = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/economic-calendar`;
+
+const IMPACT_META: Record<
+  EconomicImpact,
+  {
+    label: string;
+    shortLabel: string;
+    dotClass: string;
+    badgeClass: string;
+    stripClass: string;
+  }
+> = {
+  High: {
+    label: 'Yüksek Etki',
+    shortLabel: 'Yüksek',
+    dotClass: 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.75)]',
+    badgeClass: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+    stripClass: 'bg-rose-500',
+  },
+  Medium: {
+    label: 'Orta Etki',
+    shortLabel: 'Orta',
+    dotClass: 'bg-amber-500',
+    badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+    stripClass: 'bg-amber-500',
+  },
+  Low: {
+    label: 'Düşük Etki',
+    shortLabel: 'Düşük',
+    dotClass: 'bg-yellow-400/80',
+    badgeClass: 'bg-yellow-500/12 text-yellow-400 border-yellow-500/25',
+    stripClass: 'bg-yellow-400/80',
+  },
+  Holiday: {
+    label: 'Resmi Tatil',
+    shortLabel: 'Tatil',
+    dotClass: 'bg-slate-400',
+    badgeClass: 'bg-slate-500/15 text-slate-400 border-slate-500/25',
+    stripClass: 'bg-slate-500',
+  },
+};
+
+function getLocalDayKey(isoDate: string): string {
+  const d = new Date(isoDate);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDayHeader(dayKey: string): string {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const date = new Date(y, (m || 1) - 1, d || 1);
+  return date.toLocaleDateString('tr-TR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+}
+
+function formatDayShort(dayKey: string): string {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const date = new Date(y, (m || 1) - 1, d || 1);
+  return date.toLocaleDateString('tr-TR', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+function formatEventTime(isoDate: string): string {
+  const d = new Date(isoDate);
+  return d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+}
+
+export default function EconomicCalendarPage() {
+  const [events, setEvents] = useState<EconomicCalendarEvent[]>([]);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Filters
+  const [currencyFilter, setCurrencyFilter] = useState<string>('USD');
+  const [selectedImpacts, setSelectedImpacts] = useState<Record<EconomicImpact, boolean>>({
+    High: true,
+    Medium: true,
+    Low: true,
+    Holiday: true,
+  });
+  const [selectedDay, setSelectedDay] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // Live clock for countdown & market sessions
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const fetchCalendar = useCallback(async () => {
+    setRefreshing(true);
+    setError(null);
+
+    try {
+      const res = await fetch(CALENDAR_ENDPOINT, { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(`Sunucu yanıtı: ${res.status}`);
+      }
+      const data = (await res.json()) as EconomicCalendarResponse;
+      setEvents(Array.isArray(data.events) ? data.events : []);
+      setUpdatedAt(data.updatedAt || new Date().toISOString());
+    } catch {
+      setError('Ekonomik takvim verileri şu anda alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadInitial() {
+      try {
+        const res = await fetch(CALENDAR_ENDPOINT, { cache: 'no-store' });
+        if (!res.ok) {
+          throw new Error(`Sunucu yanıtı: ${res.status}`);
+        }
+        const data = (await res.json()) as EconomicCalendarResponse;
+        if (cancelled) return;
+        setEvents(Array.isArray(data.events) ? data.events : []);
+        setUpdatedAt(data.updatedAt || new Date().toISOString());
+      } catch {
+        if (!cancelled) {
+          setError('Ekonomik takvim verileri şu anda alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const todayKey = useMemo(() => getLocalDayKey(now.toISOString()), [now]);
+  const sessionsState = useMemo(() => getMarketSessionsStatus(now), [now]);
+
+  // Quick stats
+  const usdCount = useMemo(() => events.filter((e) => e.country === 'USD').length, [events]);
+  const highImpactUsdEvents = useMemo(
+    () => events.filter((e) => e.country === 'USD' && e.impact === 'High'),
+    [events]
+  );
+
+  // Next upcoming High or Medium USD event
+  const nextCriticalUsdEvent = useMemo(() => {
+    const nowMs = now.getTime();
+    const upcomingHigh = events.find(
+      (e) => e.country === 'USD' && e.impact === 'High' && new Date(e.date).getTime() > nowMs
+    );
+    if (upcomingHigh) return upcomingHigh;
+
+    return (
+      events.find(
+        (e) =>
+          e.country === 'USD' &&
+          (e.impact === 'Medium' || e.impact === 'Low') &&
+          new Date(e.date).getTime() > nowMs
+      ) || null
+    );
+  }, [events, now]);
+
+  // Available day tabs based on currency filter
+  const availableDays = useMemo(() => {
+    const dayMap = new Map<string, { hasHigh: boolean; count: number }>();
+    for (const ev of events) {
+      if (currencyFilter !== 'ALL' && ev.country !== currencyFilter) continue;
+      if (!selectedImpacts[ev.impact]) continue;
+      const key = getLocalDayKey(ev.date);
+      const curr = dayMap.get(key) || { hasHigh: false, count: 0 };
+      curr.count += 1;
+      if (ev.impact === 'High') curr.hasHigh = true;
+      dayMap.set(key, curr);
+    }
+    return Array.from(dayMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [events, currencyFilter, selectedImpacts]);
+
+  // Filtered & grouped events
+  const filteredEvents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return events.filter((ev) => {
+      if (currencyFilter !== 'ALL' && ev.country !== currencyFilter) return false;
+      if (!selectedImpacts[ev.impact]) return false;
+      if (selectedDay !== 'all' && getLocalDayKey(ev.date) !== selectedDay) return false;
+      if (q) {
+        const { trTitle } = translateEvent(ev.title);
+        const hay = `${ev.title} ${trTitle} ${ev.country}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [events, currencyFilter, selectedImpacts, selectedDay, searchQuery]);
+
+  const groupedByDay = useMemo(() => {
+    const map = new Map<string, EconomicCalendarEvent[]>();
+    for (const ev of filteredEvents) {
+      const key = getLocalDayKey(ev.date);
+      const list = map.get(key) || [];
+      list.push(ev);
+      map.set(key, list);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [filteredEvents]);
+
+  const nextUpcomingGlobalId = useMemo(() => {
+    const nowMs = now.getTime();
+    return filteredEvents.find((ev) => new Date(ev.date).getTime() > nowMs)?.id || null;
+  }, [filteredEvents, now]);
+
+  const toggleImpact = (impact: EconomicImpact) => {
+    setSelectedImpacts((prev) => ({ ...prev, [impact]: !prev[impact] }));
+  };
+
+  const applyPreset = (preset: 'usd' | 'high' | 'all') => {
+    setSelectedDay('all');
+    if (preset === 'usd') {
+      setCurrencyFilter('USD');
+      setSelectedImpacts({ High: true, Medium: true, Low: true, Holiday: true });
+    } else if (preset === 'high') {
+      setCurrencyFilter('ALL');
+      setSelectedImpacts({ High: true, Medium: false, Low: false, Holiday: false });
+    } else {
+      setCurrencyFilter('ALL');
+      setSelectedImpacts({ High: true, Medium: true, Low: true, Holiday: true });
+    }
+  };
+
+  const localTzLabel = useMemo(() => {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return tz === 'Europe/Istanbul' ? 'TR Saati (UTC+3)' : tz;
+    } catch {
+      return 'Yerel Saat';
+    }
+  }, []);
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Ekonomik Takvim
+            </h1>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 border border-emerald-500/25 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Canlı ForexFactory
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
+            Önemli USD haberleri, etki seviyeleri ve canlı piyasa seans saatleri ({localTzLabel}).
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {updatedAt && (
+            <span className="text-[11px] text-[var(--text-muted)] font-num hidden sm:inline">
+              Güncelleme: {formatEventTime(updatedAt)}
+            </span>
+          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={refreshing}
+            onClick={() => fetchCalendar()}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Yenile</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Top Hero Row: Next Critical USD Event + Live Market Sessions */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Next Critical USD Spotlight */}
+        <div className="lg:col-span-5 surface-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-400">
+                <Flame className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  Sıradaki Kritik USD Haberi
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Bu hafta {highImpactUsdEvents.length} kırmızı klasör USD verisi
+                </p>
+              </div>
+            </div>
+            <span className="text-base" aria-hidden>
+              🇺🇸
+            </span>
+          </div>
+
+          {loading ? (
+            <div className="space-y-2.5 pt-1">
+              <Skeleton className="h-6 w-3/4" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : nextCriticalUsdEvent ? (
+            (() => {
+              const translated = translateEvent(nextCriticalUsdEvent.title);
+              const meta = IMPACT_META[nextCriticalUsdEvent.impact];
+              return (
+                <div className="space-y-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold',
+                          meta.badgeClass
+                        )}
+                      >
+                        <span className={cn('h-1.5 w-1.5 rounded-full', meta.dotClass)} />
+                        {meta.label}
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)] font-num">
+                        {formatDayShort(getLocalDayKey(nextCriticalUsdEvent.date))} ·{' '}
+                        {formatEventTime(nextCriticalUsdEvent.date)}
+                      </span>
+                    </div>
+                    <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-2 leading-snug">
+                      {translated.trTitle}
+                    </h2>
+                    {translated.trTitle !== nextCriticalUsdEvent.title && (
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                        {nextCriticalUsdEvent.title}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-3.5 py-2.5">
+                    <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                      <Clock className="h-3.5 w-3.5 text-emerald-500" />
+                      <span>Kalan Süre</span>
+                    </div>
+                    <span className="font-num text-sm sm:text-base font-bold text-emerald-500">
+                      {formatCountdown(new Date(nextCriticalUsdEvent.date).getTime(), now.getTime())}
+                    </span>
+                  </div>
+
+                  {(nextCriticalUsdEvent.forecast || nextCriticalUsdEvent.previous) && (
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-lg bg-[var(--bg-surface-alt)]/70 border border-[var(--border-subtle)] px-3 py-2">
+                        <span className="text-[10px] text-[var(--text-muted)] block">Beklenti</span>
+                        <span className="font-num font-semibold text-[var(--text-primary)]">
+                          {nextCriticalUsdEvent.forecast || '—'}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-[var(--bg-surface-alt)]/70 border border-[var(--border-subtle)] px-3 py-2">
+                        <span className="text-[10px] text-[var(--text-muted)] block">Önceki</span>
+                        <span className="font-num font-semibold text-[var(--text-secondary)]">
+                          {nextCriticalUsdEvent.previous || '—'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
+          ) : (
+            <div className="rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] p-3.5 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-500">
+                <Sparkles className="h-4 w-4" />
+                <span>Bu haftanın tüm USD verileri açıklandı</span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Aşağıda bu hafta açıklanan {highImpactUsdEvents.length} yüksek etkili USD verisinin
+                tamamını inceleyebilirsin. Gelecek haftanın takvimi Pazar akşamı otomatik yüklenir.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Live Market Sessions Card */}
+        <div className="lg:col-span-7 surface-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center text-emerald-500">
+                <Globe2 className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  Canlı Piyasa Seansları
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {sessionsState.isWeekendClosed
+                    ? 'Hafta sonu — Forex & Emtia kapalı (Kripto 7/24 açık)'
+                    : 'Aktif işlem seansları yerel saatinize göre hesaplanır'}
+                </p>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-2.5 py-1.5 font-num text-xs font-semibold text-[var(--text-primary)]">
+              <CalendarClock className="h-3.5 w-3.5 text-emerald-500" />
+              <span>
+                {now.toLocaleTimeString('tr-TR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                })}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {sessionsState.sessions.map((s) => (
+              <div
+                key={s.id}
+                className={cn(
+                  'rounded-xl border p-3 transition-colors',
+                  s.isOpen
+                    ? 'bg-emerald-500/10 border-emerald-500/30'
+                    : 'bg-[var(--bg-surface-alt)]/70 border-[var(--border-subtle)]'
+                )}
+              >
+                <div className="flex items-center justify-between gap-1 mb-1.5">
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 text-[10px] font-semibold',
+                      s.isOpen ? 'text-emerald-500' : 'text-[var(--text-muted)]'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        s.isOpen ? 'bg-emerald-500 animate-pulse' : 'bg-[var(--text-muted)]/50'
+                      )}
+                    />
+                    {s.isOpen ? 'AÇIK' : 'KAPALI'}
+                  </span>
+                </div>
+                <p className="text-xs font-bold text-[var(--text-primary)] truncate">{s.name}</p>
+                <p className="text-[10px] text-[var(--text-muted)] truncate mt-0.5">{s.city}</p>
+                <p className="font-num text-[11px] font-medium text-[var(--text-secondary)] mt-2">
+                  {s.localHoursText}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] pt-0.5">
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+            <span>
+              Kırmızı klasör (Yüksek Etki) USD haberlerinden 15 dakika önce ve sonra yüksek spread
+              ve ani likidite hareketlerine dikkat edin.
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Filters Panel */}
+      <div className="surface-card rounded-2xl p-3.5 sm:p-4 space-y-3.5">
+        {/* Row 1: Quick Presets + Search */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => applyPreset('usd')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer',
+                currencyFilter === 'USD' && selectedImpacts.Medium
+                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
+                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <span>🇺🇸 Sadece USD</span>
+              <span className="font-num text-[10px] opacity-80">({usdCount})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => applyPreset('high')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer',
+                selectedImpacts.High && !selectedImpacts.Medium && !selectedImpacts.Low
+                  ? 'bg-rose-500/15 text-rose-400 border-rose-500/35'
+                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <span className="h-2 w-2 rounded-full bg-rose-500" />
+              <span>Sadece Kırmızı Klasör</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => applyPreset('all')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer',
+                currencyFilter === 'ALL' && selectedImpacts.Low
+                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
+                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <span>🌍 Tümü</span>
+              <span className="font-num text-[10px] opacity-80">({events.length})</span>
+            </button>
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Haber ara (PCE, CPI, NFP, GDP)..."
+              className="input-base !py-1.5 pl-8 !text-xs w-full"
+            />
+          </div>
+        </div>
+
+        {/* Row 2: Impact Folder Toggles + Currency Select */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-[var(--text-muted)] mr-1">Etki:</span>
+            {(['High', 'Medium', 'Low', 'Holiday'] as EconomicImpact[]).map((imp) => {
+              const meta = IMPACT_META[imp];
+              const active = selectedImpacts[imp];
+              return (
+                <button
+                  key={imp}
+                  type="button"
+                  onClick={() => toggleImpact(imp)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer',
+                    active
+                      ? meta.badgeClass
+                      : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] opacity-55 hover:opacity-85'
+                  )}
+                >
+                  <span className={cn('h-2 w-2 rounded-full', meta.dotClass)} />
+                  <span>{meta.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-[var(--text-muted)] shrink-0">Para Birimi:</span>
+            <select
+              value={currencyFilter}
+              onChange={(e) => {
+                setCurrencyFilter(e.target.value);
+                setSelectedDay('all');
+              }}
+              aria-label="Para birimi filtresi"
+              className="input-base !py-1 !px-2.5 !text-xs w-full sm:w-44"
+            >
+              <option value="ALL">🌍 Tüm Birimler</option>
+              {CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.flag} {c.code} — {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Row 3: Day Pills */}
+        {availableDays.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setSelectedDay('all')}
+              className={cn(
+                'shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border transition-colors cursor-pointer',
+                selectedDay === 'all'
+                  ? 'bg-emerald-500 text-slate-950 border-emerald-500'
+                  : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              Tüm Günler
+            </button>
+            {availableDays.map(([dayKey, info]) => {
+              const isToday = dayKey === todayKey;
+              const active = selectedDay === dayKey;
+              return (
+                <button
+                  key={dayKey}
+                  type="button"
+                  onClick={() => setSelectedDay(dayKey)}
+                  className={cn(
+                    'shrink-0 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border transition-colors cursor-pointer',
+                    active
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-500'
+                      : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  {info.hasHigh && (
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        active ? 'bg-slate-950' : 'bg-rose-500'
+                      )}
+                    />
+                  )}
+                  <span>{isToday ? 'Bugün' : formatDayShort(dayKey)}</span>
+                  <span className="font-num text-[10px] opacity-75">({info.count})</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Calendar Event List */}
+      {loading ? (
+        <div className="space-y-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-16 w-full rounded-xl" />
+          ))}
+        </div>
+      ) : error ? (
+        <div className="surface-card rounded-2xl p-6 text-center space-y-3">
+          <AlertTriangle className="h-8 w-8 text-amber-400 mx-auto" />
+          <p className="text-sm font-semibold text-[var(--text-primary)]">{error}</p>
+          <Button size="sm" onClick={() => fetchCalendar()}>
+            Tekrar Dene
+          </Button>
+        </div>
+      ) : groupedByDay.length === 0 ? (
+        <div className="surface-card rounded-2xl p-8 text-center space-y-2">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">
+            Seçili filtrelere uygun ekonomik haber bulunamadı.
+          </p>
+          <p className="text-xs text-[var(--text-muted)]">
+            Tüm para birimlerini veya diğer etki seviyelerini açarak haftanın haberlerini
+            görebilirsin.
+          </p>
+          <div className="pt-2">
+            <Button size="sm" variant="secondary" onClick={() => applyPreset('all')}>
+              Tüm Haberleri Göster
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {groupedByDay.map(([dayKey, dayEvents]) => {
+            const isToday = dayKey === todayKey;
+            const highCount = dayEvents.filter((e) => e.impact === 'High').length;
+
+            return (
+              <section key={dayKey} className="surface-card rounded-2xl overflow-hidden">
+                {/* Day Header */}
+                <div className="px-4 py-3 bg-[var(--bg-surface-alt)]/80 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="text-xs sm:text-sm font-bold text-[var(--text-primary)] capitalize truncate">
+                      {formatDayHeader(dayKey)}
+                    </h2>
+                    {isToday && (
+                      <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-bold text-emerald-500">
+                        BUGÜN
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {highCount > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/12 border border-rose-500/25 px-2 py-0.5 text-[10px] font-semibold text-rose-400">
+                        <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                        {highCount} Kritik
+                      </span>
+                    )}
+                    <span className="text-[11px] text-[var(--text-muted)] font-num">
+                      {dayEvents.length} haber
+                    </span>
+                  </div>
+                </div>
+
+                {/* Desktop Table Header */}
+                <div className="hidden md:grid md:grid-cols-12 gap-3 px-4 py-2 text-[11px] font-semibold text-[var(--text-muted)] border-b border-[var(--border-subtle)]/70 bg-[var(--bg-surface)]">
+                  <div className="col-span-1">Saat</div>
+                  <div className="col-span-1">Birim</div>
+                  <div className="col-span-2">Etki</div>
+                  <div className="col-span-5">Ekonomik Veri / Haber</div>
+                  <div className="col-span-1 text-right">Gerçekleşen</div>
+                  <div className="col-span-1 text-right">Beklenti</div>
+                  <div className="col-span-1 text-right">Önceki</div>
+                </div>
+
+                {/* Event Rows */}
+                <div className="divide-y divide-[var(--border-subtle)]/70">
+                  {dayEvents.map((ev) => {
+                    const meta = IMPACT_META[ev.impact];
+                    const currency = CURRENCY_MAP[ev.country];
+                    const translated = translateEvent(ev.title);
+                    const isPast = new Date(ev.date).getTime() < now.getTime();
+                    const isNext = ev.id === nextUpcomingGlobalId;
+                    const isExpanded = expandedId === ev.id;
+                    const hasDetail = Boolean(translated.note) || translated.trTitle !== ev.title;
+
+                    return (
+                      <div
+                        key={ev.id}
+                        className={cn(
+                          'transition-colors',
+                          isNext && 'bg-emerald-500/[0.06]',
+                          isPast && !isExpanded && 'opacity-80',
+                          hasDetail && 'hover:bg-[var(--bg-hover)]/60'
+                        )}
+                      >
+                        {/* Desktop Row */}
+                        <button
+                          type="button"
+                          onClick={() => hasDetail && setExpandedId(isExpanded ? null : ev.id)}
+                          className={cn(
+                            'hidden md:grid md:grid-cols-12 gap-3 px-4 py-3 w-full text-left items-center',
+                            hasDetail ? 'cursor-pointer' : 'cursor-default'
+                          )}
+                        >
+                          <div className="col-span-1 font-num text-xs font-semibold text-[var(--text-secondary)]">
+                            {formatEventTime(ev.date)}
+                          </div>
+                          <div className="col-span-1 flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                            <span aria-hidden>{currency?.flag || '🌐'}</span>
+                            <span>{ev.country}</span>
+                          </div>
+                          <div className="col-span-2">
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold',
+                                meta.badgeClass
+                              )}
+                            >
+                              <span className={cn('h-1.5 w-1.5 rounded-full', meta.dotClass)} />
+                              {meta.shortLabel}
+                            </span>
+                          </div>
+                          <div className="col-span-5 min-w-0 flex items-center gap-2">
+                            <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                              {translated.trTitle}
+                            </span>
+                            {isNext && (
+                              <span className="shrink-0 rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-bold text-emerald-500">
+                                Sıradaki
+                              </span>
+                            )}
+                            {hasDetail &&
+                              (isExpanded ? (
+                                <ChevronUp className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0 ml-auto" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0 ml-auto" />
+                              ))}
+                          </div>
+                          <div className="col-span-1 text-right font-num text-xs font-bold text-emerald-500">
+                            {ev.actual || '—'}
+                          </div>
+                          <div className="col-span-1 text-right font-num text-xs font-semibold text-[var(--text-primary)]">
+                            {ev.forecast || '—'}
+                          </div>
+                          <div className="col-span-1 text-right font-num text-xs text-[var(--text-muted)]">
+                            {ev.previous || '—'}
+                          </div>
+                        </button>
+
+                        {/* Mobile Card Row */}
+                        <button
+                          type="button"
+                          onClick={() => hasDetail && setExpandedId(isExpanded ? null : ev.id)}
+                          className="md:hidden w-full text-left flex items-stretch active:bg-[var(--bg-hover)]/60"
+                        >
+                          <div className={cn('w-1 shrink-0', meta.stripClass)} />
+                          <div className="flex-1 p-3 space-y-2 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-num text-xs font-bold text-[var(--text-primary)]">
+                                  {formatEventTime(ev.date)}
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-primary)]">
+                                  <span aria-hidden>{currency?.flag || '🌐'}</span>
+                                  {ev.country}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold',
+                                    meta.badgeClass
+                                  )}
+                                >
+                                  <span className={cn('h-1.5 w-1.5 rounded-full', meta.dotClass)} />
+                                  {meta.shortLabel}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                {isNext && (
+                                  <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-bold text-emerald-500">
+                                    Sıradaki
+                                  </span>
+                                )}
+                                {hasDetail &&
+                                  (isExpanded ? (
+                                    <ChevronUp className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                                  ) : (
+                                    <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                                  ))}
+                              </div>
+                            </div>
+
+                            <p className="text-[13px] font-semibold text-[var(--text-primary)] leading-snug">
+                              {translated.trTitle}
+                            </p>
+
+                            {(ev.actual || ev.forecast || ev.previous) && (
+                              <div className="grid grid-cols-3 gap-2 rounded-lg bg-[var(--bg-surface-alt)]/75 border border-[var(--border-subtle)]/80 px-2.5 py-1.5 text-[11px]">
+                                <div>
+                                  <span className="text-[10px] text-[var(--text-muted)] block">
+                                    Gerçekleşen
+                                  </span>
+                                  <span className="font-num font-bold text-emerald-500">
+                                    {ev.actual || '—'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[10px] text-[var(--text-muted)] block">
+                                    Beklenti
+                                  </span>
+                                  <span className="font-num font-semibold text-[var(--text-primary)]">
+                                    {ev.forecast || '—'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[10px] text-[var(--text-muted)] block">
+                                    Önceki
+                                  </span>
+                                  <span className="font-num text-[var(--text-secondary)]">
+                                    {ev.previous || '—'}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </button>
+
+                        {/* Expanded Trading Impact Insight */}
+                        {isExpanded && hasDetail && (
+                          <div className="px-4 pb-3.5 pt-1 md:pl-16">
+                            <div className="rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] p-3 space-y-1.5 text-xs">
+                              {translated.trTitle !== ev.title && (
+                                <p className="text-[11px] text-[var(--text-muted)]">
+                                  Orijinal başlık:{' '}
+                                  <span className="font-medium text-[var(--text-secondary)]">
+                                    {ev.title}
+                                  </span>
+                                </p>
+                              )}
+                              {translated.note && (
+                                <div className="flex items-start gap-2 text-[var(--text-secondary)] leading-relaxed">
+                                  <Info className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                                  <span>{translated.note}</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
