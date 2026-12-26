@@ -282,7 +282,17 @@ export async function sendPasswordReset(email: string): Promise<void> {
     throw new Error('Supabase yapılandırılmamış.');
   }
   const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-    redirectTo: getSafeRedirectUrl('/giris'),
+    redirectTo: getSafeRedirectUrl('/sifre-sifirla/'),
+  });
+  if (error) throw error;
+}
+
+export async function completePasswordReset(newPassword: string): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase yapılandırılmamış.');
+  }
+  const { error } = await supabase.auth.updateUser({
+    password: newPassword,
   });
   if (error) throw error;
 }
@@ -306,7 +316,7 @@ export async function resendVerification(email?: string): Promise<void> {
     type: 'signup',
     email: targetEmail,
     options: {
-      emailRedirectTo: getSafeRedirectUrl('/giris'),
+      emailRedirectTo: getSafeRedirectUrl('/giris/'),
     },
   });
 

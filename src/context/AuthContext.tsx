@@ -84,10 +84,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       setUser(session?.user ?? null);
       setAuthChecked(true);
+      if (
+        event === 'PASSWORD_RECOVERY' &&
+        typeof window !== 'undefined' &&
+        !window.location.pathname.startsWith('/sifre-sifirla')
+      ) {
+        window.location.replace('/sifre-sifirla/?recovery=1');
+      }
     });
 
     return () => {
