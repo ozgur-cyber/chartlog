@@ -1,0 +1,869 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CheckSquare,
+  Square,
+  Upload,
+  Trash2,
+  Image as ImageIcon,
+  Calculator,
+  BookOpenCheck,
+} from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { useData } from '@/context/DataContext';
+import { useToast } from '@/context/ToastContext';
+import { calculateTradeMetrics } from '@/lib/calculations';
+import { uploadTradeScreenshot, deleteTradeScreenshot } from '@/lib/supabase/storage';
+import { cn, formatPercent, formatRR, formatUSD, toDateInputValue } from '@/lib/format';
+import { Badge, Button, FieldLabel, Modal } from '@/components/ui/Primitives';
+import {
+  MARKET_LABELS,
+  type MarketType,
+  type Trade,
+  type TradeDirection,
+  type TradeInput,
+  type TradeStatus,
+} from '@/types';
+
+const SYMBOL_SUGGESTIONS: Record<MarketType, string[]> = {
+  crypto: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT'],
+  forex: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD'],
+  us_stocks: ['NVDA', 'AAPL', 'TSLA', 'MSFT', 'SPY'],
+  commodities: ['XAUUSD', 'XAGUSD', 'USOIL', 'NGAS'],
+  indices: ['NQ1!', 'ES1!', 'MNQ1!', 'US30', 'DAX'],
+};
+
+interface TradeFormModalProps {
+  open: boolean;
+  onClose: () => void;
+  editingTrade?: Trade | null;
+}
+
+export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalProps) {
+  const { profile, isDemoMode } = useAuth();
+  const { accounts, tags, playbooks, selectedAccountId, addTrade, editTrade } = useData();
+  const toast = useToast();
+
+  const strategyTags = useMemo(() => tags.filter((t) => t.category === 'strategy'), [tags]);
+  const emotionTags = useMemo(() => tags.filter((t) => t.category === 'emotion'), [tags]);
+  const mistakeTags = useMemo(() => tags.filter((t) => t.category === 'mistake'), [tags]);
+
+  const [accountId, setAccountId] = useState('');
+  const [market, setMarket] = useState<MarketType>('crypto');
+  const [symbol, setSymbol] = useState('');
+  const [direction, setDirection] = useState<TradeDirection>('long');
+  const [status, setStatus] = useState<TradeStatus>('closed');
+  const [entryDate, setEntryDate] = useState('');
+  const [exitDate, setExitDate] = useState('');
+  const [entryPrice, setEntryPrice] = useState('');
+  const [exitPrice, setExitPrice] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [commission, setCommission] = useState('0');
+  const [stopLoss, setStopLoss] = useState('');
+  const [takeProfit, setTakeProfit] = useState('');
+  const [useContractMultiplier, setUseContractMultiplier] = useState(true);
+  const [manualPnlOverride, setManualPnlOverride] = useState(false);
+  const [customNetPnl, setCustomNetPnl] = useState('');
+
+  const [strategy, setStrategy] = useState('');
+  const [emotions, setEmotions] = useState<string[]>([]);
+  const [mistakes, setMistakes] = useState<string[]>([]);
+  const [preTradeNotes, setPreTradeNotes] = useState('');
+  const [postTradeNotes, setPostTradeNotes] = useState('');
+
+  const [playbookId, setPlaybookId] = useState<string>('');
+  const [checkedRuleIds, setCheckedRuleIds] = useState<string[]>([]);
+
+  const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
+  const [screenshotPath, setScreenshotPath] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setError(null);
+      if (editingTrade) {
+        setAccountId(editingTrade.accountId);
+        setMarket(editingTrade.market);
+        setSymbol(editingTrade.symbol);
+        setDirection(editingTrade.direction);
+        setStatus(editingTrade.status);
+        setEntryDate(toDateInputValue(editingTrade.entryDate));
+        setExitDate(toDateInputValue(editingTrade.exitDate));
+        setEntryPrice(String(editingTrade.entryPrice));
+        setExitPrice(editingTrade.exitPrice !== null ? String(editingTrade.exitPrice) : '');
+        setQuantity(String(editingTrade.quantity));
+        setCommission(String(editingTrade.commission ?? 0));
+        setStopLoss(editingTrade.stopLoss !== null ? String(editingTrade.stopLoss) : '');
+        setTakeProfit(editingTrade.takeProfit !== null ? String(editingTrade.takeProfit) : '');
+        setStrategy(editingTrade.strategy || '');
+        setEmotions(editingTrade.emotions || []);
+        setMistakes(editingTrade.mistakes || []);
+        setPreTradeNotes(editingTrade.preTradeNotes || '');
+        setPostTradeNotes(editingTrade.postTradeNotes || '');
+        setPlaybookId(editingTrade.playbookId || '');
+        setCheckedRuleIds(editingTrade.checkedRuleIds || []);
+        setScreenshotUrl(editingTrade.screenshotUrl || null);
+        setScreenshotPath(editingTrade.screenshotPath || null);
+        setManualPnlOverride(false);
+        setCustomNetPnl(String(editingTrade.netPnl));
+      } else {
+        const defaultAcc =
+          selectedAccountId !== 'all' ? selectedAccountId : accounts[0]?.id || '';
+        const nowStr = toDateInputValue(new Date().toISOString());
+        setAccountId(defaultAcc);
+        setMarket('crypto');
+        setSymbol('');
+        setDirection('long');
+        setStatus('closed');
+        setEntryDate(nowStr);
+        setExitDate(nowStr);
+        setEntryPrice('');
+        setExitPrice('');
+        setQuantity('');
+        setCommission('0');
+        setStopLoss('');
+        setTakeProfit('');
+        setUseContractMultiplier(true);
+        setManualPnlOverride(false);
+        setCustomNetPnl('');
+        setStrategy(strategyTags[0]?.name || '');
+        setEmotions([]);
+        setMistakes([]);
+        setPreTradeNotes('');
+        setPostTradeNotes('');
+        setPlaybookId('');
+        setCheckedRuleIds([]);
+        setScreenshotUrl(null);
+        setScreenshotPath(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, editingTrade, accounts, selectedAccountId, strategyTags]);
+
+  const parsedEntry = parseFloat(entryPrice);
+  const parsedExit = status === 'closed' && exitPrice !== '' ? parseFloat(exitPrice) : null;
+  const parsedQty = parseFloat(quantity);
+  const parsedCommission = parseFloat(commission) || 0;
+  const parsedSL = stopLoss !== '' ? parseFloat(stopLoss) : null;
+  const parsedTP = takeProfit !== '' ? parseFloat(takeProfit) : null;
+
+  const calculated = useMemo(() => {
+    if (!Number.isFinite(parsedEntry) || !Number.isFinite(parsedQty)) {
+      return { grossPnl: 0, netPnl: 0, pnlPercent: 0, riskReward: null, plannedRR: null };
+    }
+    return calculateTradeMetrics({
+      market,
+      symbol,
+      direction,
+      entryPrice: parsedEntry,
+      exitPrice: parsedExit,
+      quantity: parsedQty,
+      commission: parsedCommission,
+      stopLoss: parsedSL,
+      takeProfit: parsedTP,
+      useContractMultiplier,
+    });
+  }, [
+    market,
+    symbol,
+    direction,
+    parsedEntry,
+    parsedExit,
+    parsedQty,
+    parsedCommission,
+    parsedSL,
+    parsedTP,
+    useContractMultiplier,
+  ]);
+
+  const effectiveNetPnl =
+    manualPnlOverride && customNetPnl !== '' && Number.isFinite(parseFloat(customNetPnl))
+      ? Number(parseFloat(customNetPnl).toFixed(2))
+      : calculated.netPnl;
+
+  const selectedPlaybook = useMemo(
+    () => playbooks.find((p) => p.id === playbookId) || null,
+    [playbooks, playbookId]
+  );
+
+  const complianceScore = useMemo(() => {
+    if (!selectedPlaybook || selectedPlaybook.rules.length === 0) return null;
+    const validIds = new Set(selectedPlaybook.rules.map((r) => r.id));
+    const matched = checkedRuleIds.filter((id) => validIds.has(id)).length;
+    return Math.round((matched / selectedPlaybook.rules.length) * 100);
+  }, [selectedPlaybook, checkedRuleIds]);
+
+  const toggleItem = (list: string[], setList: (v: string[]) => void, value: string) => {
+    if (list.includes(value)) setList(list.filter((i) => i !== value));
+    else setList([...list, value]);
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !profile) return;
+    setUploadingImage(true);
+    setError(null);
+    try {
+      if (screenshotPath) {
+        await deleteTradeScreenshot(screenshotPath, isDemoMode);
+      }
+      const res = await uploadTradeScreenshot(profile.uid, file, isDemoMode);
+      setScreenshotUrl(res.url);
+      setScreenshotPath(res.path);
+      toast.success('Grafik görseli yüklendi');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Görsel yüklenemedi.';
+      setError(msg);
+      toast.error('Yükleme hatası', msg);
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveImage = async () => {
+    if (screenshotPath) {
+      await deleteTradeScreenshot(screenshotPath, isDemoMode);
+    }
+    setScreenshotUrl(null);
+    setScreenshotPath(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!accountId) {
+      setError('Lütfen bir portföy / hesap seçin.');
+      return;
+    }
+    if (!symbol.trim()) {
+      setError('Lütfen sembol veya parite girin (örn. BTCUSDT, EURUSD, AAPL).');
+      return;
+    }
+    if (!entryDate) {
+      setError('Lütfen giriş tarihini girin.');
+      return;
+    }
+    if (!Number.isFinite(parsedEntry) || parsedEntry <= 0) {
+      setError('Geçerli ve sıfırdan büyük bir giriş fiyatı girin.');
+      return;
+    }
+    if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+      setError('Geçerli ve sıfırdan büyük bir miktar / lot girin.');
+      return;
+    }
+    if (status === 'closed') {
+      if (parsedExit === null || !Number.isFinite(parsedExit) || parsedExit <= 0) {
+        setError('Kapalı işlemler için geçerli bir çıkış fiyatı girmelisiniz.');
+        return;
+      }
+    }
+
+    const payload: TradeInput = {
+      accountId,
+      market,
+      symbol: symbol.trim().toUpperCase(),
+      direction,
+      status,
+      entryDate: new Date(entryDate).toISOString(),
+      exitDate: status === 'closed' && exitDate ? new Date(exitDate).toISOString() : status === 'closed' ? new Date(entryDate).toISOString() : null,
+      entryPrice: parsedEntry,
+      exitPrice: status === 'closed' ? parsedExit : null,
+      quantity: parsedQty,
+      commission: Math.max(0, parsedCommission),
+      stopLoss: parsedSL && parsedSL > 0 ? parsedSL : null,
+      takeProfit: parsedTP && parsedTP > 0 ? parsedTP : null,
+      netPnl: status === 'closed' ? effectiveNetPnl : 0,
+      pnlPercent: status === 'closed' ? calculated.pnlPercent : 0,
+      riskReward: calculated.riskReward,
+      plannedRR: calculated.plannedRR,
+      strategy: strategy.trim(),
+      emotions,
+      mistakes,
+      preTradeNotes: preTradeNotes.trim(),
+      postTradeNotes: postTradeNotes.trim(),
+      screenshotUrl,
+      screenshotPath,
+      playbookId: playbookId || null,
+      checkedRuleIds: selectedPlaybook ? checkedRuleIds : [],
+      ruleComplianceScore: complianceScore,
+    };
+
+    setSaving(true);
+    try {
+      if (editingTrade) {
+        await editTrade(editingTrade.id, payload);
+        toast.success('İşlem güncellendi', `${payload.symbol} kaydı başarıyla güncellendi.`);
+      } else {
+        await addTrade(payload);
+        toast.success('Yeni işlem kaydedildi', `${payload.symbol} günlüğünüze eklendi.`);
+      }
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'İşlem kaydedilemedi.';
+      setError(msg);
+      toast.error('Kayıt hatası', msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={editingTrade ? `İşlemi Düzenle — ${editingTrade.symbol}` : 'Yeni İşlem Kaydı Ekle'}
+      subtitle="USD bazında otomatik Net P&L, yüzde getiri ve R:R hesaplamalı işlem formu"
+      size="2xl"
+    >
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {error && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-400">
+            {error}
+          </div>
+        )}
+
+        {/* Section 1: Core Setup */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div>
+            <FieldLabel required>Portföy / Hesap</FieldLabel>
+            <select
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              className="input-base"
+              required
+            >
+              <option value="">Hesap seçin...</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <FieldLabel required>Piyasa Türü</FieldLabel>
+            <select
+              value={market}
+              onChange={(e) => setMarket(e.target.value as MarketType)}
+              className="input-base"
+            >
+              {Object.entries(MARKET_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <FieldLabel required>Sembol / Parite</FieldLabel>
+            <input
+              type="text"
+              value={symbol}
+              onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+              placeholder="BTCUSDT, EURUSD, AAPL..."
+              className="input-base font-num uppercase"
+              required
+            />
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {SYMBOL_SUGGESTIONS[market].slice(0, 4).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSymbol(s)}
+                  className="text-[10px] font-num px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <FieldLabel required>Yön &amp; Durum</FieldLabel>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDirection('long')}
+                className={cn(
+                  'h-9 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
+                  direction === 'long'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                    : 'bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                )}
+              >
+                LONG
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirection('short')}
+                className={cn(
+                  'h-9 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
+                  direction === 'short'
+                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-400'
+                    : 'bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                )}
+              >
+                SHORT
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+              <button
+                type="button"
+                onClick={() => setStatus('closed')}
+                className={cn(
+                  'h-7 rounded-md text-[11px] font-medium border cursor-pointer',
+                  status === 'closed'
+                    ? 'bg-[var(--bg-hover)] border-[var(--border-strong)] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-muted)]'
+                )}
+              >
+                Kapalı İşlem
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatus('open')}
+                className={cn(
+                  'h-7 rounded-md text-[11px] font-medium border cursor-pointer',
+                  status === 'open'
+                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                    : 'border-transparent text-[var(--text-muted)]'
+                )}
+              >
+                Açık İşlem
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 2: Dates & Prices */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div>
+            <FieldLabel required>Giriş Tarihi ve Saati</FieldLabel>
+            <input
+              type="datetime-local"
+              value={entryDate}
+              onChange={(e) => setEntryDate(e.target.value)}
+              className="input-base font-num text-xs"
+              required
+            />
+          </div>
+
+          <div>
+            <FieldLabel hint={status === 'open' ? 'Açık işlem' : undefined}>
+              Çıkış Tarihi ve Saati
+            </FieldLabel>
+            <input
+              type="datetime-local"
+              value={exitDate}
+              onChange={(e) => setExitDate(e.target.value)}
+              disabled={status === 'open'}
+              className="input-base font-num text-xs"
+            />
+          </div>
+
+          <div>
+            <FieldLabel required>Giriş Fiyatı ($)</FieldLabel>
+            <input
+              type="number"
+              step="any"
+              value={entryPrice}
+              onChange={(e) => setEntryPrice(e.target.value)}
+              placeholder="0.00"
+              className="input-base font-num"
+              required
+            />
+          </div>
+
+          <div>
+            <FieldLabel required={status === 'closed'}>Çıkış Fiyatı ($)</FieldLabel>
+            <input
+              type="number"
+              step="any"
+              value={exitPrice}
+              onChange={(e) => setExitPrice(e.target.value)}
+              disabled={status === 'open'}
+              placeholder={status === 'open' ? 'Açık' : '0.00'}
+              className="input-base font-num"
+              required={status === 'closed'}
+            />
+          </div>
+
+          <div>
+            <FieldLabel required hint={market === 'forex' ? 'Standart lot' : 'Adet / Kontrat'}>
+              Miktar / Lot
+            </FieldLabel>
+            <input
+              type="number"
+              step="any"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              placeholder="1.0"
+              className="input-base font-num"
+              required
+            />
+          </div>
+
+          <div>
+            <FieldLabel hint="USD">Komisyon / Ücret</FieldLabel>
+            <input
+              type="number"
+              step="any"
+              min="0"
+              value={commission}
+              onChange={(e) => setCommission(e.target.value)}
+              placeholder="0.00"
+              className="input-base font-num"
+            />
+          </div>
+
+          <div>
+            <FieldLabel>Stop Loss (SL)</FieldLabel>
+            <input
+              type="number"
+              step="any"
+              value={stopLoss}
+              onChange={(e) => setStopLoss(e.target.value)}
+              placeholder="Opsiyonel"
+              className="input-base font-num"
+            />
+          </div>
+
+          <div>
+            <FieldLabel>Take Profit (TP)</FieldLabel>
+            <input
+              type="number"
+              step="any"
+              value={takeProfit}
+              onChange={(e) => setTakeProfit(e.target.value)}
+              placeholder="Opsiyonel"
+              className="input-base font-num"
+            />
+          </div>
+        </div>
+
+        {/* Live Calculation Summary Banner */}
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <Calculator className="h-3.5 w-3.5 text-emerald-500" />
+              Otomatik Hesaplama Özeti (USD)
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
+              {(market === 'forex' || market === 'commodities' || market === 'indices') && (
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={useContractMultiplier}
+                    onChange={(e) => setUseContractMultiplier(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  Standart Kontrat Çarpanı
+                </label>
+              )}
+              {status === 'closed' && (
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={manualPnlOverride}
+                    onChange={(e) => {
+                      setManualPnlOverride(e.target.checked);
+                      if (e.target.checked && customNetPnl === '') {
+                        setCustomNetPnl(String(calculated.netPnl));
+                      }
+                    }}
+                    className="accent-emerald-500"
+                  />
+                  Net P&amp;L Manuel Düzenle
+                </label>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <span className="text-[11px] text-[var(--text-muted)] block">Net Kâr / Zarar</span>
+              {manualPnlOverride && status === 'closed' ? (
+                <input
+                  type="number"
+                  step="any"
+                  value={customNetPnl}
+                  onChange={(e) => setCustomNetPnl(e.target.value)}
+                  className="input-base font-num !py-1 mt-1 text-sm font-bold"
+                />
+              ) : (
+                <span
+                  className={cn(
+                    'font-num text-base font-bold mt-0.5 block',
+                    effectiveNetPnl > 0
+                      ? 'text-emerald-500'
+                      : effectiveNetPnl < 0
+                        ? 'text-rose-400'
+                        : 'text-[var(--text-primary)]'
+                  )}
+                >
+                  {status === 'open' ? 'Açık' : formatUSD(effectiveNetPnl, { showSign: true })}
+                </span>
+              )}
+            </div>
+            <div>
+              <span className="text-[11px] text-[var(--text-muted)] block">Fiyat Değişimi (%)</span>
+              <span
+                className={cn(
+                  'font-num text-base font-bold mt-0.5 block',
+                  calculated.pnlPercent > 0
+                    ? 'text-emerald-500'
+                    : calculated.pnlPercent < 0
+                      ? 'text-rose-400'
+                      : 'text-[var(--text-primary)]'
+                )}
+              >
+                {status === 'open' ? '—' : formatPercent(calculated.pnlPercent, { showSign: true })}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-[var(--text-muted)] block">Gerçekleşen R:R</span>
+              <span className="font-num text-base font-bold mt-0.5 block text-[var(--text-primary)]">
+                {formatRR(calculated.riskReward)}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-[var(--text-muted)] block">Planlanan R:R</span>
+              <span className="font-num text-base font-bold mt-0.5 block text-sky-400">
+                {formatRR(calculated.plannedRR)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 3: Strategy, Emotions, Mistakes */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <FieldLabel>Strateji Etiketi</FieldLabel>
+            <select
+              value={strategy}
+              onChange={(e) => setStrategy(e.target.value)}
+              className="input-base"
+            >
+              <option value="">Strateji seçin...</option>
+              {strategyTags.map((t) => (
+                <option key={t.id} value={t.name}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <FieldLabel>Duygu / Psikoloji Etiketleri</FieldLabel>
+            <div className="flex flex-wrap gap-1.5 p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] min-h-[42px]">
+              {emotionTags.map((t) => {
+                const active = emotions.includes(t.name);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => toggleItem(emotions, setEmotions, t.name)}
+                    className={cn(
+                      'px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer',
+                      active
+                        ? 'bg-sky-500/18 border-sky-500/40 text-sky-300'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {t.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <FieldLabel>Hata Etiketleri</FieldLabel>
+            <div className="flex flex-wrap gap-1.5 p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] min-h-[42px]">
+              {mistakeTags.map((t) => {
+                const active = mistakes.includes(t.name);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => toggleItem(mistakes, setMistakes, t.name)}
+                    className={cn(
+                      'px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer',
+                      active
+                        ? 'bg-rose-500/18 border-rose-500/40 text-rose-300'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {t.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Section 4: Playbook Rule Compliance Checklist */}
+        {playbooks.length > 0 && (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <BookOpenCheck className="h-4 w-4 text-emerald-500" />
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  Playbook Kural Kontrol Listesi
+                </span>
+              </div>
+              {complianceScore !== null && (
+                <Badge variant={complianceScore >= 80 ? 'profit' : complianceScore >= 50 ? 'warning' : 'loss'}>
+                  Uyum Skoru: %{complianceScore}
+                </Badge>
+              )}
+            </div>
+
+            <select
+              value={playbookId}
+              onChange={(e) => {
+                setPlaybookId(e.target.value);
+                setCheckedRuleIds([]);
+              }}
+              className="input-base mb-3"
+            >
+              <option value="">Playbook seçin (opsiyonel)...</option>
+              {playbooks.map((pb) => (
+                <option key={pb.id} value={pb.id}>
+                  {pb.name} ({pb.rules.length} kural)
+                </option>
+              ))}
+            </select>
+
+            {selectedPlaybook && selectedPlaybook.rules.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {selectedPlaybook.rules.map((rule) => {
+                  const checked = checkedRuleIds.includes(rule.id);
+                  return (
+                    <button
+                      key={rule.id}
+                      type="button"
+                      onClick={() => toggleItem(checkedRuleIds, setCheckedRuleIds, rule.id)}
+                      className={cn(
+                        'flex items-start gap-2.5 rounded-lg border p-2.5 text-left text-xs transition-colors cursor-pointer',
+                        checked
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-[var(--text-primary)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                      )}
+                    >
+                      {checked ? (
+                        <CheckSquare className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                      ) : (
+                        <Square className="h-4 w-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
+                      )}
+                      <span>{rule.text}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Section 5: Notes & Screenshot */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <FieldLabel>İşlem Öncesi Analiz / Plan Notları</FieldLabel>
+            <textarea
+              rows={3}
+              value={preTradeNotes}
+              onChange={(e) => setPreTradeNotes(e.target.value)}
+              placeholder="Giriş gerekçesi, üst zaman dilimi yapısı, beklenen senaryo..."
+              className="input-base resize-none"
+            />
+          </div>
+          <div>
+            <FieldLabel>İşlem Sonrası Değerlendirme Notları</FieldLabel>
+            <textarea
+              rows={3}
+              value={postTradeNotes}
+              onChange={(e) => setPostTradeNotes(e.target.value)}
+              placeholder="Neler doğru yapıldı, ne geliştirilebilir, çıkarılan ders..."
+              className="input-base resize-none"
+            />
+          </div>
+        </div>
+
+        {/* Screenshot Upload */}
+        <div>
+          <FieldLabel hint="PNG, JPG, WEBP · Maks. 10 MB">Grafik Ekran Görüntüsü</FieldLabel>
+          {screenshotUrl ? (
+            <div className="relative rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={screenshotUrl}
+                alt="İşlem grafiği önizleme"
+                className="w-full max-h-60 object-contain rounded-lg bg-black/30"
+              />
+              <div className="flex items-center justify-between mt-2.5">
+                <span className="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                  <ImageIcon className="h-3.5 w-3.5 text-emerald-500" />
+                  Grafik eklendi
+                </span>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-sky-400 hover:text-sky-300 cursor-pointer font-medium">
+                    Değiştir
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={handleImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <Button type="button" variant="danger" size="xs" onClick={handleRemoveImage}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Sil
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface-alt)]/60 hover:bg-[var(--bg-hover)]/60 py-6 px-4 cursor-pointer transition-colors">
+              <Upload className="h-5 w-5 text-[var(--text-muted)] mb-2" />
+              <span className="text-xs font-medium text-[var(--text-primary)]">
+                {uploadingImage ? 'Görsel yükleniyor...' : 'Grafik ekran görüntüsü yüklemek için tıklayın'}
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)] mt-1">
+                TradingView veya borsa grafik görsellerinizi Supabase Storage üzerine güvenle saklayın
+              </span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={handleImageUpload}
+                disabled={uploadingImage}
+                className="hidden"
+              />
+            </label>
+          )}
+        </div>
+
+        {/* Submit Footer */}
+        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            İptal
+          </Button>
+          <Button type="submit" loading={saving || uploadingImage}>
+            {editingTrade ? 'Değişiklikleri Kaydet' : 'İşlemi Kaydet'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

@@ -39,3 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# keep example env template tracked
+!.env.example
+
+# netlify & supabase local state
+.netlify
+.firebase/
+
+# teamwork agent metadata (never commit or deploy)
+.agents/

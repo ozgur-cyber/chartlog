@@ -1,0 +1,340 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  LayoutDashboard,
+  ListOrdered,
+  CalendarDays,
+  BookOpenCheck,
+  Calculator,
+  Tags,
+  Share2,
+  Briefcase,
+  UserCog,
+  LogOut,
+  Menu,
+  X,
+  Sun,
+  Moon,
+  Plus,
+  MailWarning,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
+import { Logo } from '@/components/ui/Logo';
+import { Button, Skeleton } from '@/components/ui/Primitives';
+import { useAuth } from '@/context/AuthContext';
+import { useData } from '@/context/DataContext';
+import { useTheme } from '@/context/ThemeContext';
+import { useToast } from '@/context/ToastContext';
+import { cn, formatUSD } from '@/lib/format';
+
+const NAV_ITEMS = [
+  { href: '/dashboard', label: 'Ana Panel', icon: LayoutDashboard },
+  { href: '/islemler', label: 'İşlem Günlüğü', icon: ListOrdered },
+  { href: '/takvim', label: 'Kâr-Zarar Takvimi', icon: CalendarDays },
+  { href: '/playbook', label: 'Playbook & Kurallar', icon: BookOpenCheck },
+  { href: '/hesaplayici', label: 'Risk Hesaplayıcı', icon: Calculator },
+  { href: '/etiketler', label: 'Strateji & Psikoloji', icon: Tags },
+  { href: '/paylas', label: 'Performans Kartı', icon: Share2 },
+  { href: '/portfoyler', label: 'Portföyler / Hesaplar', icon: Briefcase },
+  { href: '/profil', label: 'Profil & Güvenlik', icon: UserCog },
+];
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const {
+    profile,
+    loading: authLoading,
+    isDemoMode,
+    emailVerified,
+    logout,
+    sendVerification,
+    refreshProfile,
+  } = useAuth();
+  const { accounts, trades, selectedAccountId, setSelectedAccountId, resetDemoData } = useData();
+  const { theme, toggleTheme } = useTheme();
+  const toast = useToast();
+
+  const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
+  const mobileOpen = mobileOpenPath === pathname;
+  const setMobileOpen = (open: boolean) => setMobileOpenPath(open ? pathname : null);
+  const [resendingEmail, setResendingEmail] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && !profile) {
+      router.replace('/giris');
+    }
+  }, [authLoading, profile, router]);
+
+  if (authLoading || !profile) {
+    return (
+      <div className="min-h-screen flex bg-[var(--bg-canvas)]">
+        <div className="hidden lg:block w-64 border-r border-[var(--border-subtle)] p-5 space-y-4">
+          <Skeleton className="h-9 w-36" />
+          <div className="space-y-2 pt-4">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <Skeleton key={i} className="h-9 w-full" />
+            ))}
+          </div>
+        </div>
+        <div className="flex-1 p-6 space-y-5">
+          <Skeleton className="h-12 w-full" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-28 w-full" />
+            ))}
+          </div>
+          <Skeleton className="h-80 w-full" />
+        </div>
+      </div>
+    );
+  }
+
+  // Compute current total USD balance across selected or all accounts
+  const relevantAccounts =
+    selectedAccountId === 'all'
+      ? accounts
+      : accounts.filter((a) => a.id === selectedAccountId);
+  const initialSum = relevantAccounts.reduce((acc, a) => acc + (a.initialBalance || 0), 0);
+  const realizedPnl = trades
+    .filter(
+      (t) =>
+        t.status === 'closed' &&
+        (selectedAccountId === 'all' || t.accountId === selectedAccountId)
+    )
+    .reduce((acc, t) => acc + (t.netPnl || 0), 0);
+  const currentEquity = initialSum + realizedPnl;
+
+  const handleLogout = async () => {
+    await logout();
+    toast.info('Oturum kapatıldı');
+    router.push('/');
+  };
+
+  const handleResendVerification = async () => {
+    setResendingEmail(true);
+    try {
+      await sendVerification();
+      toast.success('Doğrulama e-postası tekrar gönderildi', 'Gelen kutunuzu kontrol edin.');
+    } catch {
+      toast.error('E-posta gönderilemedi', 'Lütfen birkaç dakika sonra tekrar deneyin.');
+    } finally {
+      setResendingEmail(false);
+    }
+  };
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full">
+      <div className="h-16 px-5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
+        <Link href="/dashboard">
+          <Logo size="md" showSubtitle />
+        </Link>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          aria-label="Menüyü kapat"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      {/* Live Equity Pill */}
+      <div className="px-4 pt-4 pb-2">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] px-3.5 py-3">
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+            <span>Güncel Toplam Bakiye</span>
+            <span className="font-mono font-semibold text-emerald-500">USD</span>
+          </div>
+          <p className="font-num text-lg font-bold text-[var(--text-primary)] mt-1">
+            {formatUSD(currentEquity)}
+          </p>
+          <p
+            className={cn(
+              'font-num text-[11px] font-medium mt-0.5',
+              realizedPnl > 0
+                ? 'text-emerald-500'
+                : realizedPnl < 0
+                  ? 'text-rose-400'
+                  : 'text-[var(--text-muted)]'
+            )}
+          >
+            {formatUSD(realizedPnl, { showSign: true })} gerçekleşen P&amp;L
+          </p>
+        </div>
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors',
+                active
+                  ? 'bg-emerald-500/12 text-emerald-500 border border-emerald-500/20'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
+              )}
+            >
+              <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-emerald-500' : 'text-[var(--text-muted)]')} />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* User Footer */}
+      <div className="p-3 border-t border-[var(--border-subtle)] shrink-0">
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-3 py-2.5">
+          <Link href="/profil" className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="h-8 w-8 rounded-lg bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-xs font-bold text-emerald-500 uppercase shrink-0">
+              {profile.username.slice(0, 2)}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                @{profile.username}
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)] truncate">{profile.email}</p>
+            </div>
+          </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Çıkış Yap"
+            aria-label="Çıkış Yap"
+            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] sticky top-0 h-screen">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-black/65 backdrop-blur-xs flex"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMobileOpen(false);
+          }}
+        >
+          <aside className="w-72 max-w-[85vw] h-full bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] shadow-2xl">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 h-16 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden h-9 w-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              aria-label="Menüyü aç"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+
+            {/* Account Filter Select */}
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="hidden sm:inline text-xs text-[var(--text-muted)] shrink-0">Portföy:</span>
+              <select
+                value={selectedAccountId}
+                onChange={(e) => setSelectedAccountId(e.target.value)}
+                aria-label="Portföy seçimi"
+                className="input-base !py-1.5 !px-3 !text-xs font-medium max-w-[200px] sm:max-w-[240px]"
+              >
+                <option value="all">Tüm Portföyler ({accounts.length})</option>
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} ({formatUSD(acc.initialBalance, { decimals: 0 })})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isDemoMode && (
+              <div className="hidden md:flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-400">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Demo Modu</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetDemoData();
+                    toast.info('Demo verileri sıfırlandı');
+                  }}
+                  title="Demo verilerini varsayılana döndür"
+                  className="ml-1 hover:text-amber-200 cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
+            <Link href="/islemler?yeni=1">
+              <Button size="sm">
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Yeni İşlem</span>
+              </Button>
+            </Link>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="h-9 w-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+              aria-label="Tema değiştir"
+              title={theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </header>
+
+        {/* Unverified Email Warning Banner (live mode only) */}
+        {!isDemoMode && !emailVerified && (
+          <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-300">
+            <div className="flex items-center gap-2">
+              <MailWarning className="h-4 w-4 shrink-0" />
+              <span>
+                E-posta adresiniz henüz doğrulanmadı. Hesap güvenliğiniz için gelen kutunuzdaki
+                doğrulama bağlantısına tıklayın.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="xs" variant="secondary" onClick={refreshProfile}>
+                Doğruladım, Yenile
+              </Button>
+              <Button size="xs" variant="outline" loading={resendingEmail} onClick={handleResendVerification}>
+                Tekrar Gönder
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Main View */}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
+      </div>
+    </div>
+  );
+}
