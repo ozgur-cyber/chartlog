@@ -15,6 +15,7 @@ import {
   X,
   ListOrdered,
   CheckCircle2,
+  Compass,
 } from 'lucide-react';
 import { useData } from '@/context/DataContext';
 import { useToast } from '@/context/ToastContext';
@@ -29,7 +30,21 @@ import {
 import { Badge, Button, Card, EmptyState, Modal, Skeleton } from '@/components/ui/Primitives';
 import { TradeFormModal } from '@/components/trades/TradeFormModal';
 import { CsvImportModal } from '@/components/trades/CsvImportModal';
-import { MARKET_LABELS, type MarketType, type Trade, type TradeFilterState } from '@/types';
+import {
+  BIAS_LABELS,
+  BIAS_SHORT_LABELS,
+  MARKET_LABELS,
+  type MarketType,
+  type Trade,
+  type TradeBias,
+  type TradeFilterState,
+} from '@/types';
+
+function getBiasBadgeVariant(bias: TradeBias): 'profit' | 'loss' | 'warning' {
+  if (bias === 'bullish') return 'profit';
+  if (bias === 'bearish') return 'loss';
+  return 'warning';
+}
 
 const INITIAL_FILTERS: TradeFilterState = {
   search: '',
@@ -465,6 +480,20 @@ function TradesJournalContent() {
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <div className="flex flex-wrap gap-1 min-w-0">
                     {trade.strategy && <Badge variant="neutral">{trade.strategy}</Badge>}
+                    {(trade.preBias || trade.postBias) && (
+                      <Badge
+                        variant={
+                          trade.preBias && trade.postBias
+                            ? trade.preBias === trade.postBias
+                              ? 'profit'
+                              : 'warning'
+                            : getBiasBadgeVariant((trade.preBias || trade.postBias)!)
+                        }
+                      >
+                        Bias: {trade.preBias ? BIAS_SHORT_LABELS[trade.preBias] : '—'} →{' '}
+                        {trade.postBias ? BIAS_SHORT_LABELS[trade.postBias] : '—'}
+                      </Badge>
+                    )}
                     {trade.ruleComplianceScore !== null && (
                       <Badge
                         variant={
@@ -610,9 +639,23 @@ function TradesJournalContent() {
                         Miktar: {trade.quantity} · Kom: {formatUSD(trade.commission)}
                       </div>
                     </td>
-                    <td className="py-3 px-3 max-w-[230px]">
+                    <td className="py-3 px-3 max-w-[250px]">
                       <div className="flex flex-wrap gap-1">
                         {trade.strategy && <Badge variant="neutral">{trade.strategy}</Badge>}
+                        {(trade.preBias || trade.postBias) && (
+                          <Badge
+                            variant={
+                              trade.preBias && trade.postBias
+                                ? trade.preBias === trade.postBias
+                                  ? 'profit'
+                                  : 'warning'
+                                : getBiasBadgeVariant((trade.preBias || trade.postBias)!)
+                            }
+                          >
+                            Bias: {trade.preBias ? BIAS_SHORT_LABELS[trade.preBias] : '—'} →{' '}
+                            {trade.postBias ? BIAS_SHORT_LABELS[trade.postBias] : '—'}
+                          </Badge>
+                        )}
                         {(trade.emotions || []).slice(0, 2).map((em) => (
                           <Badge key={em} variant="info">
                             {em}
@@ -827,6 +870,59 @@ function TradesJournalContent() {
                     );
                   })}
                 </ul>
+              </div>
+            )}
+
+            {(inspectTrade.preBias ||
+              inspectTrade.postBias ||
+              inspectTrade.preBiasNote ||
+              inspectTrade.postBiasNote) && (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                    <Compass className="h-3.5 w-3.5 text-emerald-500" />
+                    Piyasa Yönü (Öncesi Bias &amp; Sonrası Bias)
+                  </span>
+                  {inspectTrade.preBias && inspectTrade.postBias && (
+                    <Badge variant={inspectTrade.preBias === inspectTrade.postBias ? 'profit' : 'warning'}>
+                      {inspectTrade.preBias === inspectTrade.postBias
+                        ? 'Bias İsabetli'
+                        : 'Bias Değişti'}
+                    </Badge>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 space-y-1">
+                    <span className="text-[10px] text-[var(--text-muted)] block">Öncesi Bias</span>
+                    {inspectTrade.preBias ? (
+                      <Badge variant={getBiasBadgeVariant(inspectTrade.preBias)}>
+                        {BIAS_LABELS[inspectTrade.preBias]}
+                      </Badge>
+                    ) : (
+                      <span className="text-[var(--text-muted)]">—</span>
+                    )}
+                    {inspectTrade.preBiasNote && (
+                      <p className="text-[11px] text-[var(--text-secondary)] pt-1 leading-relaxed">
+                        {inspectTrade.preBiasNote}
+                      </p>
+                    )}
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 space-y-1">
+                    <span className="text-[10px] text-[var(--text-muted)] block">Sonrası Bias</span>
+                    {inspectTrade.postBias ? (
+                      <Badge variant={getBiasBadgeVariant(inspectTrade.postBias)}>
+                        {BIAS_LABELS[inspectTrade.postBias]}
+                      </Badge>
+                    ) : (
+                      <span className="text-[var(--text-muted)]">—</span>
+                    )}
+                    {inspectTrade.postBiasNote && (
+                      <p className="text-[11px] text-[var(--text-secondary)] pt-1 leading-relaxed">
+                        {inspectTrade.postBiasNote}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 

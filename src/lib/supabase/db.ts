@@ -8,6 +8,7 @@ import type {
   PlaybookRule,
   TagCategory,
   Trade,
+  TradeBias,
   TradeDirection,
   TradeInput,
   TradeStatus,
@@ -77,6 +78,10 @@ interface TradeRow {
   mistakes: string[] | null;
   pre_trade_notes: string;
   post_trade_notes: string;
+  pre_bias: TradeBias | null;
+  post_bias: TradeBias | null;
+  pre_bias_note: string | null;
+  post_bias_note: string | null;
   screenshot_url: string | null;
   screenshot_path: string | null;
   playbook_id: string | null;
@@ -146,6 +151,10 @@ function mapTradeRow(row: TradeRow, hydratedSignedUrl?: string): Trade {
     mistakes: Array.isArray(row.mistakes) ? row.mistakes : [],
     preTradeNotes: row.pre_trade_notes || '',
     postTradeNotes: row.post_trade_notes || '',
+    preBias: row.pre_bias ?? null,
+    postBias: row.post_bias ?? null,
+    preBiasNote: row.pre_bias_note || '',
+    postBiasNote: row.post_bias_note || '',
     screenshotUrl: hydratedSignedUrl ?? row.screenshot_url ?? null,
     screenshotPath: row.screenshot_path ?? null,
     playbookId: row.playbook_id ?? null,
@@ -205,6 +214,10 @@ function buildTradeInsertRow(uid: string, data: TradeInput) {
     mistakes: (data.mistakes ?? []).slice(0, 20),
     pre_trade_notes: clampString(data.preTradeNotes, 5000),
     post_trade_notes: clampString(data.postTradeNotes, 5000),
+    pre_bias: data.preBias ?? null,
+    post_bias: data.postBias ?? null,
+    pre_bias_note: clampString(data.preBiasNote, 500),
+    post_bias_note: clampString(data.postBiasNote, 500),
     screenshot_url: screenshotPath
       ? null
       : data.screenshotUrl
@@ -376,6 +389,18 @@ export async function updateTrade(
   }
   if (data.postTradeNotes !== undefined) {
     payload.post_trade_notes = clampString(data.postTradeNotes, 5000);
+  }
+  if (data.preBias !== undefined) {
+    payload.pre_bias = data.preBias ?? null;
+  }
+  if (data.postBias !== undefined) {
+    payload.post_bias = data.postBias ?? null;
+  }
+  if (data.preBiasNote !== undefined) {
+    payload.pre_bias_note = clampString(data.preBiasNote, 500);
+  }
+  if (data.postBiasNote !== undefined) {
+    payload.post_bias_note = clampString(data.postBiasNote, 500);
   }
   if (data.screenshotPath !== undefined) {
     const normalizedPath = data.screenshotPath ? data.screenshotPath.slice(0, 512) : null;

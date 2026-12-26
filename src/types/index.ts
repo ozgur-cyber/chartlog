@@ -9,6 +9,8 @@ export type TradeDirection = 'long' | 'short';
 
 export type TradeStatus = 'open' | 'closed';
 
+export type TradeBias = 'bullish' | 'bearish' | 'neutral';
+
 export type AccountType =
   | 'crypto'
   | 'forex'
@@ -69,6 +71,10 @@ export interface Trade {
   mistakes: string[];
   preTradeNotes: string;
   postTradeNotes: string;
+  preBias?: TradeBias | null;
+  postBias?: TradeBias | null;
+  preBiasNote?: string;
+  postBiasNote?: string;
   screenshotUrl: string | null;
   screenshotPath: string | null;
   playbookId: string | null;
@@ -151,6 +157,18 @@ export const MARKET_LABELS: Record<MarketType, string> = {
   us_stocks: 'ABD Borsası',
   commodities: 'Emtia',
   indices: 'Endeks / Vadeli',
+};
+
+export const BIAS_LABELS: Record<TradeBias, string> = {
+  bullish: 'Yükseliş (Bullish)',
+  bearish: 'Düşüş (Bearish)',
+  neutral: 'Yatay / Nötr',
+};
+
+export const BIAS_SHORT_LABELS: Record<TradeBias, string> = {
+  bullish: 'Bullish',
+  bearish: 'Bearish',
+  neutral: 'Nötr',
 };
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {

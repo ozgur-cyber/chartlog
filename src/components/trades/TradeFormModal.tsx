@@ -9,6 +9,10 @@ import {
   Image as ImageIcon,
   Calculator,
   BookOpenCheck,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  Compass,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
@@ -21,6 +25,7 @@ import {
   MARKET_LABELS,
   type MarketType,
   type Trade,
+  type TradeBias,
   type TradeDirection,
   type TradeInput,
   type TradeStatus,
@@ -71,6 +76,10 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
   const [mistakes, setMistakes] = useState<string[]>([]);
   const [preTradeNotes, setPreTradeNotes] = useState('');
   const [postTradeNotes, setPostTradeNotes] = useState('');
+  const [preBias, setPreBias] = useState<TradeBias | null>(null);
+  const [postBias, setPostBias] = useState<TradeBias | null>(null);
+  const [preBiasNote, setPreBiasNote] = useState('');
+  const [postBiasNote, setPostBiasNote] = useState('');
 
   const [playbookId, setPlaybookId] = useState<string>('');
   const [checkedRuleIds, setCheckedRuleIds] = useState<string[]>([]);
@@ -106,6 +115,10 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
         setMistakes(editingTrade.mistakes || []);
         setPreTradeNotes(editingTrade.preTradeNotes || '');
         setPostTradeNotes(editingTrade.postTradeNotes || '');
+        setPreBias(editingTrade.preBias ?? null);
+        setPostBias(editingTrade.postBias ?? null);
+        setPreBiasNote(editingTrade.preBiasNote || '');
+        setPostBiasNote(editingTrade.postBiasNote || '');
         setPlaybookId(editingTrade.playbookId || '');
         setCheckedRuleIds(editingTrade.checkedRuleIds || []);
         setScreenshotUrl(editingTrade.screenshotUrl || null);
@@ -137,6 +150,10 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
         setMistakes([]);
         setPreTradeNotes('');
         setPostTradeNotes('');
+        setPreBias(null);
+        setPostBias(null);
+        setPreBiasNote('');
+        setPostBiasNote('');
         setPlaybookId('');
         setCheckedRuleIds([]);
         setScreenshotUrl(null);
@@ -291,6 +308,10 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
       mistakes,
       preTradeNotes: preTradeNotes.trim(),
       postTradeNotes: postTradeNotes.trim(),
+      preBias,
+      postBias,
+      preBiasNote: preBiasNote.trim(),
+      postBiasNote: postBiasNote.trim(),
       screenshotUrl,
       screenshotPath,
       playbookId: playbookId || null,
@@ -776,6 +797,145 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
             )}
           </div>
         )}
+
+        {/* Section 4.5: Pre-Trade & Post-Trade Bias */}
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Compass className="h-4 w-4 text-emerald-500" />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                Piyasa Yönü (Öncesi Bias &amp; Sonrası Bias)
+              </span>
+            </div>
+            {preBias && postBias && (
+              <Badge variant={preBias === postBias ? 'profit' : 'warning'}>
+                {preBias === postBias ? 'Bias İsabetli' : 'Bias Değişti'}
+              </Badge>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Öncesi Bias */}
+            <div className="space-y-2">
+              <FieldLabel>Öncesi Bias (İşlem Öncesi Beklenti)</FieldLabel>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    {
+                      value: 'bullish' as TradeBias,
+                      label: 'Bullish',
+                      sub: 'Yükseliş',
+                      icon: TrendingUp,
+                      activeCls: 'bg-emerald-500/18 border-emerald-500/45 text-emerald-400',
+                    },
+                    {
+                      value: 'bearish' as TradeBias,
+                      label: 'Bearish',
+                      sub: 'Düşüş',
+                      icon: TrendingDown,
+                      activeCls: 'bg-rose-500/18 border-rose-500/45 text-rose-400',
+                    },
+                    {
+                      value: 'neutral' as TradeBias,
+                      label: 'Nötr',
+                      sub: 'Yatay',
+                      icon: Minus,
+                      activeCls: 'bg-amber-500/18 border-amber-500/45 text-amber-400',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  const active = preBias === opt.value;
+                  return (
+                    <button
+                      key={`pre-${opt.value}`}
+                      type="button"
+                      onClick={() => setPreBias(active ? null : opt.value)}
+                      className={cn(
+                        'flex flex-col items-center justify-center gap-0.5 rounded-lg border py-2 px-1.5 text-center transition-all cursor-pointer',
+                        active
+                          ? opt.activeCls
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span className="text-[11px] font-bold leading-tight">{opt.label}</span>
+                      <span className="text-[9px] opacity-80">{opt.sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="text"
+                value={preBiasNote}
+                onChange={(e) => setPreBiasNote(e.target.value)}
+                maxLength={500}
+                placeholder="Öncesi Bias notu (örn. D1/H4 yapı yukarı, likidite üstte...)"
+                className="input-base !text-xs"
+              />
+            </div>
+
+            {/* Sonrası Bias */}
+            <div className="space-y-2">
+              <FieldLabel>Sonrası Bias (İşlem Sonrası Gerçekleşen)</FieldLabel>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    {
+                      value: 'bullish' as TradeBias,
+                      label: 'Bullish',
+                      sub: 'Yükseliş',
+                      icon: TrendingUp,
+                      activeCls: 'bg-emerald-500/18 border-emerald-500/45 text-emerald-400',
+                    },
+                    {
+                      value: 'bearish' as TradeBias,
+                      label: 'Bearish',
+                      sub: 'Düşüş',
+                      icon: TrendingDown,
+                      activeCls: 'bg-rose-500/18 border-rose-500/45 text-rose-400',
+                    },
+                    {
+                      value: 'neutral' as TradeBias,
+                      label: 'Nötr',
+                      sub: 'Yatay',
+                      icon: Minus,
+                      activeCls: 'bg-amber-500/18 border-amber-500/45 text-amber-400',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  const active = postBias === opt.value;
+                  return (
+                    <button
+                      key={`post-${opt.value}`}
+                      type="button"
+                      onClick={() => setPostBias(active ? null : opt.value)}
+                      className={cn(
+                        'flex flex-col items-center justify-center gap-0.5 rounded-lg border py-2 px-1.5 text-center transition-all cursor-pointer',
+                        active
+                          ? opt.activeCls
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span className="text-[11px] font-bold leading-tight">{opt.label}</span>
+                      <span className="text-[9px] opacity-80">{opt.sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="text"
+                value={postBiasNote}
+                onChange={(e) => setPostBiasNote(e.target.value)}
+                maxLength={500}
+                placeholder="Sonrası Bias notu (örn. Beklendiği gibi yukarı kırdı / tersine döndü...)"
+                className="input-base !text-xs"
+              />
+            </div>
+          </div>
+        </div>
 
         {/* Section 5: Notes & Screenshot */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
