@@ -5,6 +5,9 @@ import Link from 'next/link';
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardPaste,
   Clock,
   ExternalLink,
   Filter,
@@ -24,6 +27,7 @@ import {
   TrendingUp,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
@@ -50,36 +54,25 @@ import {
 } from '@/lib/community';
 import { fetchLivePrices, formatLivePrice, lookupLivePrice } from '@/lib/live-prices';
 import { cn, formatPercent, formatRR, formatUSD } from '@/lib/format';
+import {
+  cleanExchangeSymbol,
+  guessMarketTypeFromSymbol,
+  parseQuickTradeText,
+  parseTradingNumber,
+} from '@/lib/trading-import';
 import { Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
 import { MARKET_LABELS, type MarketType, type Trade } from '@/types';
 
 const TIMEFRAMES: CommunityTimeframe[] = ['5m', '15m', '1H', '4H', '1D', '1W'];
 
-function guessMarketFromSymbol(sym: string): MarketType {
-  const s = sym.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (s.endsWith('USDT') || s.endsWith('USDC') || ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'AVAX'].includes(s)) {
-    return 'crypto';
+function formatExactPrice(val: number, minDecimals = 2): string {
+  const s = String(val);
+  if (s.includes('e-') || s.includes('E-')) {
+    return val.toFixed(8).replace(/0+$/, '');
   }
-  if (s.includes('XAU') || s.includes('XAG') || s.includes('OIL') || s.includes('GOLD') || s.includes('WTI')) {
-    return 'commodities';
-  }
-  if (
-    s.includes('NAS100') ||
-    s.includes('US100') ||
-    s.includes('SPX') ||
-    s.includes('US500') ||
-    s.includes('US30') ||
-    s.startsWith('NQ') ||
-    s.startsWith('ES') ||
-    s.startsWith('MNQ') ||
-    s.startsWith('MES')
-  ) {
-    return 'indices';
-  }
-  if (/^(EUR|GBP|USD|JPY|AUD|NZD|CAD|CHF){2}$/.test(s) || s === 'DXY') {
-    return 'forex';
-  }
-  return 'us_stocks';
+  const dotIdx = s.indexOf('.');
+  const actualDecimals = dotIdx >= 0 ? Math.min(8, s.length - dotIdx - 1) : 0;
+  return formatLivePrice(val, Math.max(minDecimals, actualDecimals));
 }
 
 export default function CommunityPage() {
@@ -116,6 +109,9 @@ export default function CommunityPage() {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [chartUrl, setChartUrl] = useState('');
+  const [quickPasteOpen, setQuickPasteOpen] = useState(false);
+  const [quickPasteText, setQuickPasteText] = useState('');
+  const [quickMatched, setQuickMatched] = useState<string[]>([]);
 
   // Comments UI state
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
@@ -236,12 +232,12 @@ export default function CommunityPage() {
     setSearchQuery('');
   };
 
-  // Auto-computed R:R preview inside composer
+  // Auto-computed R:R preview inside composer (exact comma/dot/space number parsing)
   const composerPlannedRR = useMemo(() => {
-    const en = Number(entryPrice);
-    const sl = Number(stopLoss);
-    const tp = Number(takeProfit);
-    if (!Number.isFinite(en) || !Number.isFinite(sl) || !Number.isFinite(tp) || en <= 0 || sl <= 0 || tp <= 0) {
+    const en = parseTradingNumber(entryPrice);
+    const sl = parseTradingNumber(stopLoss);
+    const tp = parseTradingNumber(takeProfit);
+    if (en === null || sl === null || tp === null || en <= 0 || sl <= 0 || tp <= 0) {
       return null;
     }
     if (direction === 'neutral') return null;
@@ -251,6 +247,73 @@ export default function CommunityPage() {
     if (risk <= 0 || reward <= 0) return null;
     return Number((reward / risk).toFixed(2));
   }, [entryPrice, stopLoss, takeProfit, direction]);
+
+  const applyCommunityQuickImport = (rawText: string) => {
+    const parsed = parseQuickTradeText(rawText);
+    if (parsed.matchedFields.length === 0) {
+      toast.warning(
+        'Veri algılanamadı',
+        'MT5 işlem özeti, TradingView pozisyon metni veya grafik linki yapıştırın.'
+      );
+      return;
+    }
+    if (parsed.symbol) setSymbol(parsed.symbol);
+    if (parsed.market) setMarket(parsed.market);
+    if (parsed.direction) setDirection(parsed.direction);
+    if (parsed.timeframe) setTimeframe(parsed.timeframe);
+    if (parsed.entryPrice !== undefined) setEntryPrice(String(parsed.entryPrice));
+    if (parsed.exitPrice !== undefined) setExitPrice(String(parsed.exitPrice));
+    if (parsed.stopLoss !== undefined) setStopLoss(String(parsed.stopLoss));
+    if (parsed.takeProfit !== undefined) setTakeProfit(String(parsed.takeProfit));
+    if (parsed.chartUrl) setChartUrl(parsed.chartUrl);
+
+    if (parsed.exitPrice !== undefined || parsed.netPnl !== undefined) {
+      setPostType('trade');
+      if (parsed.netPnl !== undefined && !hideUsdAmount) {
+        setResultText(formatUSD(parsed.netPnl, { showSign: true }));
+      }
+    } else if (
+      parsed.entryPrice !== undefined ||
+      parsed.stopLoss !== undefined ||
+      parsed.takeProfit !== undefined
+    ) {
+      if (postType === 'bias') setPostType('setup');
+    }
+
+    if (!title.trim() && parsed.symbol) {
+      const dirText =
+        parsed.direction === 'short' ? 'Short' : parsed.direction === 'long' ? 'Long' : 'Analiz';
+      const tfPart = parsed.timeframe ? ` ${parsed.timeframe}` : '';
+      setTitle(
+        parsed.exitPrice !== undefined
+          ? `${parsed.symbol}${tfPart} ${dirText} İşlemi`
+          : `${parsed.symbol}${tfPart} ${dirText} Kurulumu`
+      );
+    }
+
+    setQuickMatched(parsed.matchedFields);
+    const sourceLabel =
+      parsed.source === 'metatrader5'
+        ? 'MetaTrader 5'
+        : parsed.source === 'tradingview'
+          ? 'TradingView'
+          : 'Veri';
+    toast.success(`${sourceLabel} verileri aktarıldı`, `${parsed.matchedFields.length} alan eksiksiz dolduruldu.`);
+  };
+
+  const handleCommunityClipboardPaste = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip.trim()) {
+        setQuickPasteText(clip);
+        applyCommunityQuickImport(clip);
+      } else {
+        toast.info('Pano boş', 'Önce TradingView veya MetaTrader 5’ten metni kopyalayın.');
+      }
+    } catch {
+      toast.info('Kutuya uzun basıp yapıştırın', 'Tarayıcı pano izni vermedi; metni aşağıdaki alana yapıştırabilirsiniz.');
+    }
+  };
 
   const handlePrefillFromTrade = (tradeId: string) => {
     const t = trades.find((item) => item.id === tradeId);
@@ -284,6 +347,9 @@ export default function CommunityPage() {
     setTitle('');
     setBody('');
     setChartUrl('');
+    setQuickPasteOpen(false);
+    setQuickPasteText('');
+    setQuickMatched([]);
   };
 
   const handleCreatePost = async (e: React.FormEvent) => {
@@ -292,7 +358,7 @@ export default function CommunityPage() {
       toast.info('Giriş yapmalısın', 'Toplulukta paylaşım yapmak için ücretsiz ChartLog hesabınla giriş yap.');
       return;
     }
-    const cleanSym = symbol.trim().toUpperCase();
+    const cleanSym = cleanExchangeSymbol(symbol) || symbol.trim().toUpperCase();
     if (!cleanSym) {
       toast.error('Sembol gerekli', 'Örn. BTCUSDT, XAUUSD, EURUSD veya NAS100 yaz.');
       return;
@@ -302,6 +368,11 @@ export default function CommunityPage() {
       return;
     }
 
+    const parsedEn = entryPrice.trim() ? parseTradingNumber(entryPrice) : null;
+    const parsedSl = stopLoss.trim() ? parseTradingNumber(stopLoss) : null;
+    const parsedTp = takeProfit.trim() ? parseTradingNumber(takeProfit) : null;
+    const parsedEx = exitPrice.trim() ? parseTradingNumber(exitPrice) : null;
+
     setSubmitting(true);
     try {
       const created = await createCommunityPost({
@@ -310,10 +381,10 @@ export default function CommunityPage() {
         market,
         direction,
         timeframe,
-        entryPrice: entryPrice ? Number(entryPrice) : null,
-        stopLoss: stopLoss ? Number(stopLoss) : null,
-        takeProfit: takeProfit ? Number(takeProfit) : null,
-        exitPrice: exitPrice ? Number(exitPrice) : null,
+        entryPrice: parsedEn && parsedEn > 0 ? parsedEn : null,
+        stopLoss: parsedSl && parsedSl > 0 ? parsedSl : null,
+        takeProfit: parsedTp && parsedTp > 0 ? parsedTp : null,
+        exitPrice: parsedEx && parsedEx > 0 ? parsedEx : null,
         resultText: resultText.trim(),
         hideUsdAmount,
         setupStatus: postType === 'setup' ? 'waiting' : 'active',
@@ -460,14 +531,18 @@ export default function CommunityPage() {
       toast.error('Başlık veya açıklama boş olamaz');
       return;
     }
+    const parsedEditEn = editEntry.trim() ? parseTradingNumber(editEntry) : null;
+    const parsedEditSl = editSl.trim() ? parseTradingNumber(editSl) : null;
+    const parsedEditTp = editTp.trim() ? parseTradingNumber(editTp) : null;
+
     setSavingEdit(true);
     try {
       const updated = await editCommunityPost(editingPost.id, {
         title: editTitle.trim(),
         body: editBody.trim(),
-        entryPrice: editEntry ? Number(editEntry) : null,
-        stopLoss: editSl ? Number(editSl) : null,
-        takeProfit: editTp ? Number(editTp) : null,
+        entryPrice: parsedEditEn && parsedEditEn > 0 ? parsedEditEn : null,
+        stopLoss: parsedEditSl && parsedEditSl > 0 ? parsedEditSl : null,
+        takeProfit: parsedEditTp && parsedEditTp > 0 ? parsedEditTp : null,
         resultText: editResult.trim(),
         chartUrl: editChartUrl.trim(),
       });
@@ -839,7 +914,7 @@ export default function CommunityPage() {
                 </div>
 
                 {/* Price Levels Grid (For Pending Setups & Trades) */}
-                {(post.entryPrice || post.stopLoss || post.takeProfit || post.resultText) && (
+                {(post.entryPrice || post.exitPrice || post.stopLoss || post.takeProfit || post.resultText) && (
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)]/70 p-3 space-y-2">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                       {post.entryPrice && (
@@ -848,7 +923,15 @@ export default function CommunityPage() {
                             {post.type === 'setup' ? 'Hedef Giriş' : 'Giriş'}
                           </span>
                           <span className="font-num font-bold text-[var(--text-primary)]">
-                            {formatLivePrice(post.entryPrice, priceDecimals)}
+                            {formatExactPrice(post.entryPrice, priceDecimals)}
+                          </span>
+                        </div>
+                      )}
+                      {post.exitPrice && (
+                        <div>
+                          <span className="text-[10px] text-sky-400 block">Çıkış</span>
+                          <span className="font-num font-bold text-sky-400">
+                            {formatExactPrice(post.exitPrice, priceDecimals)}
                           </span>
                         </div>
                       )}
@@ -856,7 +939,7 @@ export default function CommunityPage() {
                         <div>
                           <span className="text-[10px] text-rose-400 block">Stop Loss</span>
                           <span className="font-num font-bold text-rose-400">
-                            {formatLivePrice(post.stopLoss, priceDecimals)}
+                            {formatExactPrice(post.stopLoss, priceDecimals)}
                           </span>
                         </div>
                       )}
@@ -864,7 +947,7 @@ export default function CommunityPage() {
                         <div>
                           <span className="text-[10px] text-emerald-500 block">Take Profit</span>
                           <span className="font-num font-bold text-emerald-500">
-                            {formatLivePrice(post.takeProfit, priceDecimals)}
+                            {formatExactPrice(post.takeProfit, priceDecimals)}
                           </span>
                         </div>
                       )}
@@ -1168,6 +1251,87 @@ export default function CommunityPage() {
                 ))}
               </div>
 
+              {/* TradingView / MetaTrader 5 Quick Import */}
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setQuickPasteOpen((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-emerald-500/[0.06] transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="h-6 w-6 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                      <Zap className="h-3.5 w-3.5 text-emerald-500" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                        TradingView / MetaTrader 5 Hızlı Aktar
+                      </p>
+                      <p className="text-[10px] text-[var(--text-muted)] truncate">
+                        Giriş, çıkış, SL, TP ve sembolü kopyala-yapıştır ile hatasız doldur
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0 text-[11px] font-semibold text-emerald-500">
+                    <span className="hidden sm:inline">{quickPasteOpen ? 'Gizle' : 'Aç'}</span>
+                    {quickPasteOpen ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </div>
+                </button>
+
+                {quickPasteOpen && (
+                  <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-emerald-500/15">
+                    <textarea
+                      rows={3}
+                      value={quickPasteText}
+                      onChange={(e) => setQuickPasteText(e.target.value)}
+                      placeholder={`Örn. TV: BINANCE:BTCUSDT 4H Long Giriş: 50.250,50 SL: 49.800,00 TP: 52.100,25\nÖrn. MT5: XAUUSD, sell 0.50\n3 594.33 → 3 582.10 S/L: 3 596.33 T/P: 3 541.81`}
+                      className="input-base !text-xs font-num w-full resize-y"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="xs"
+                          onClick={() => applyCommunityQuickImport(quickPasteText)}
+                          disabled={!quickPasteText.trim()}
+                        >
+                          <Zap className="h-3 w-3" />
+                          <span>Verileri Doldur</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="xs"
+                          onClick={() => void handleCommunityClipboardPaste()}
+                        >
+                          <ClipboardPaste className="h-3 w-3" />
+                          <span>Panodan Yapıştır</span>
+                        </Button>
+                      </div>
+                      <span className="text-[10px] text-[var(--text-muted)]">
+                        Tüm ondalıklar eksiksiz korunur
+                      </span>
+                    </div>
+
+                    {quickMatched.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {quickMatched.map((item) => (
+                          <span
+                            key={item}
+                            className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-num font-semibold text-emerald-400"
+                          >
+                            {item}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Quick Prefill from Own Trades */}
               {postType !== 'bias' && trades.length > 0 && (
                 <div>
@@ -1201,7 +1365,7 @@ export default function CommunityPage() {
                       type="button"
                       onClick={() => {
                         setSymbol(s);
-                        setMarket(guessMarketFromSymbol(s));
+                        setMarket(guessMarketTypeFromSymbol(s));
                       }}
                       className={cn(
                         'rounded-md border px-2 py-0.5 text-[10px] font-num font-semibold cursor-pointer',
@@ -1226,7 +1390,16 @@ export default function CommunityPage() {
                       onChange={(e) => {
                         const v = e.target.value.toUpperCase();
                         setSymbol(v);
-                        if (v.length >= 3) setMarket(guessMarketFromSymbol(v));
+                        if (v.length >= 3) setMarket(guessMarketTypeFromSymbol(v));
+                      }}
+                      onBlur={() => {
+                        if (symbol.includes(':') || symbol.includes('.')) {
+                          const cleaned = cleanExchangeSymbol(symbol);
+                          if (cleaned) {
+                            setSymbol(cleaned);
+                            setMarket(guessMarketTypeFromSymbol(cleaned));
+                          }
+                        }
                       }}
                       placeholder="BTCUSDT"
                       className="input-base !py-1.5 !px-2.5 !text-xs font-num uppercase w-full"
@@ -1292,7 +1465,7 @@ export default function CommunityPage() {
                 ))}
               </div>
 
-              {/* Entry / SL / TP Levels (Setup & Trade) */}
+              {/* Entry / Exit / SL / TP Levels (Setup & Trade) */}
               {postType !== 'bias' && (
                 <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)]/50 p-3">
                   <div className="flex items-center justify-between text-[11px]">
@@ -1308,39 +1481,61 @@ export default function CommunityPage() {
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div
+                    className={cn(
+                      'grid gap-2',
+                      postType === 'trade' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+                    )}
+                  >
                     <div>
                       <label className="text-[10px] text-[var(--text-muted)] block mb-1">
                         {postType === 'setup' ? 'Hedef Giriş' : 'Giriş'}
                       </label>
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
                         value={entryPrice}
                         onChange={(e) => setEntryPrice(e.target.value)}
-                        placeholder="3550"
+                        placeholder="3594.33"
                         className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
                       />
                     </div>
+                    {postType === 'trade' && (
+                      <div>
+                        <label className="text-[10px] text-sky-400 block mb-1">Çıkış</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={exitPrice}
+                          onChange={(e) => setExitPrice(e.target.value)}
+                          placeholder="3582.10"
+                          className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
+                        />
+                      </div>
+                    )}
                     <div>
                       <label className="text-[10px] text-rose-400 block mb-1">Stop Loss</label>
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
                         value={stopLoss}
                         onChange={(e) => setStopLoss(e.target.value)}
-                        placeholder="3530"
+                        placeholder="3530.00"
                         className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
                       />
                     </div>
                     <div>
                       <label className="text-[10px] text-emerald-500 block mb-1">Take Profit</label>
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
                         value={takeProfit}
                         onChange={(e) => setTakeProfit(e.target.value)}
-                        placeholder="3610"
+                        placeholder="3610.50"
                         className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
                       />
                     </div>
@@ -1497,8 +1692,9 @@ export default function CommunityPage() {
                       {editingPost.type === 'setup' ? 'Hedef Giriş' : 'Giriş'}
                     </label>
                     <input
-                      type="number"
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
                       value={editEntry}
                       onChange={(e) => setEditEntry(e.target.value)}
                       className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
@@ -1507,8 +1703,9 @@ export default function CommunityPage() {
                   <div>
                     <label className="text-[10px] text-rose-400 block mb-1">Stop Loss</label>
                     <input
-                      type="number"
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
                       value={editSl}
                       onChange={(e) => setEditSl(e.target.value)}
                       className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
@@ -1517,8 +1714,9 @@ export default function CommunityPage() {
                   <div>
                     <label className="text-[10px] text-emerald-500 block mb-1">Take Profit</label>
                     <input
-                      type="number"
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
                       value={editTp}
                       onChange={(e) => setEditTp(e.target.value)}
                       className="input-base !py-1.5 !px-2 !text-xs font-num w-full"

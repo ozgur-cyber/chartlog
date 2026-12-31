@@ -9,11 +9,19 @@ import {
   CheckCircle2,
   Download,
   ArrowRight,
+  Sparkles,
 } from 'lucide-react';
 import { useData } from '@/context/DataContext';
 import { useToast } from '@/context/ToastContext';
 import { calculateTradeMetrics } from '@/lib/calculations';
 import { formatUSD } from '@/lib/format';
+import {
+  cleanExchangeSymbol,
+  extractImportDataset,
+  guessMarketTypeFromSymbol,
+  parseTradingDate,
+  parseTradingNumber,
+} from '@/lib/trading-import';
 import { Badge, Button, FieldLabel, Modal } from '@/components/ui/Primitives';
 import { MARKET_LABELS, type MarketType, type TradeDirection, type TradeInput } from '@/types';
 
@@ -51,52 +59,52 @@ const FIELD_DEFINITIONS: Array<{ key: MappingField; label: string; required?: bo
 ];
 
 const AUTO_MATCH_HINTS: Record<MappingField, string[]> = {
-  entryDate: ['tarih', 'giriş tarih', 'giris tarih', 'entry date', 'date', 'open time', 'time'],
-  exitDate: ['çıkış tarih', 'cikis tarih', 'exit date', 'close time'],
-  symbol: ['sembol', 'parite', 'symbol', 'pair', 'ticker', 'instrument', 'asset'],
-  direction: ['yön', 'yon', 'side', 'direction', 'type', 'position'],
-  entryPrice: ['giriş', 'giris', 'entry', 'entry price', 'open price', 'buy price'],
-  exitPrice: ['çıkış', 'cikis', 'exit', 'exit price', 'close price', 'sell price'],
-  quantity: ['miktar', 'lot', 'adet', 'qty', 'quantity', 'size', 'volume', 'contracts'],
-  commission: ['komisyon', 'fee', 'commission', 'fees', 'ücret'],
-  stopLoss: ['stop', 'sl', 'stop loss'],
-  takeProfit: ['take profit', 'tp', 'hedef'],
-  netPnl: ['net pnl', 'pnl', 'profit', 'kâr', 'kar', 'net kâr', 'realized'],
-  market: ['piyasa', 'market', 'category'],
-  strategy: ['strateji', 'strategy', 'setup'],
-  notes: ['not', 'notes', 'comment', 'açıklama'],
+  entryDate: [
+    'entry time',
+    'entry date',
+    'open time',
+    'placing time',
+    'giriş tarih',
+    'giris tarih',
+    'tarih',
+    'date/time',
+    'date',
+    'time',
+  ],
+  exitDate: ['exit time', 'exit date', 'close time', 'closing time', 'çıkış tarih', 'cikis tarih'],
+  symbol: ['symbol', 'sembol', 'parite', 'pair', 'ticker', 'instrument', 'asset'],
+  direction: ['direction', 'side', 'yön', 'yon', 'type', 'position'],
+  entryPrice: [
+    'entry price',
+    'open price',
+    'fill price',
+    'avg fill price',
+    'giriş fiyat',
+    'giris fiyat',
+    'giriş',
+    'giris',
+    'entry',
+    'buy price',
+  ],
+  exitPrice: ['exit price', 'close price', 'çıkış fiyat', 'cikis fiyat', 'çıkış', 'cikis', 'exit', 'sell price'],
+  quantity: ['volume', 'quantity', 'qty', 'contracts', 'miktar', 'lot', 'adet', 'size'],
+  commission: ['commission', 'komisyon', 'fee', 'fees', 'ücret'],
+  stopLoss: ['stop loss', 's/l', 's / l', 'stop price', 'sl', 'stop'],
+  takeProfit: ['take profit', 't/p', 't / p', 'limit price', 'tp', 'hedef'],
+  netPnl: ['net pnl', 'profit', 'realized', 'pnl', 'kâr', 'kar', 'net kâr'],
+  market: ['market', 'piyasa', 'category'],
+  strategy: ['strategy', 'strateji', 'signal', 'setup'],
+  notes: ['notes', 'not', 'comment', 'açıklama'],
 };
-
-function parseFlexibleNumber(raw: unknown): number | null {
-  if (raw === null || raw === undefined || raw === '') return null;
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-  const cleaned = String(raw)
-    .replace(/\$/g, '')
-    .replace(/\s/g, '')
-    .replace(/,/g, '.');
-  const num = Number(cleaned);
-  return Number.isFinite(num) ? num : null;
-}
-
-function parseFlexibleDate(raw: unknown): string | null {
-  if (raw === null || raw === undefined || raw === '') return null;
-  if (typeof raw === 'number') {
-    // Excel serial date
-    const parsed = XLSX.SSF.parse_date_code(raw);
-    if (parsed) {
-      const d = new Date(parsed.y, parsed.m - 1, parsed.d, parsed.H, parsed.M, parsed.S);
-      if (!Number.isNaN(d.getTime())) return d.toISOString();
-    }
-  }
-  const d = new Date(String(raw));
-  if (!Number.isNaN(d.getTime())) return d.toISOString();
-  return null;
-}
 
 function parseDirection(raw: unknown): TradeDirection | null {
   const s = String(raw || '').trim().toLowerCase();
-  if (['long', 'buy', 'alış', 'alis', 'b', 'l'].includes(s)) return 'long';
-  if (['short', 'sell', 'satış', 'satis', 's'].includes(s)) return 'short';
+  if (['long', 'buy', 'alış', 'alis', 'b', 'l'].includes(s) || s.includes('long') || s === 'entry long') {
+    return 'long';
+  }
+  if (['short', 'sell', 'satış', 'satis', 's'].includes(s) || s.includes('short') || s === 'entry short') {
+    return 'short';
+  }
   return null;
 }
 
@@ -122,6 +130,7 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
   const toast = useToast();
 
   const [fileName, setFileName] = useState<string>('');
+  const [detectedFormatLabel, setDetectedFormatLabel] = useState<string>('');
   const [headers, setHeaders] = useState<string[]>([]);
   const [rawRows, setRawRows] = useState<Record<string, unknown>[]>([]);
   const [mapping, setMapping] = useState<Partial<Record<MappingField, string>>>({});
@@ -129,10 +138,12 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
     selectedAccountId !== 'all' ? selectedAccountId : accounts[0]?.id || ''
   );
   const [defaultMarket, setDefaultMarket] = useState<MarketType>('crypto');
+  const [autoDetectMarket, setAutoDetectMarket] = useState<boolean>(true);
   const [importing, setImporting] = useState(false);
 
   const resetState = () => {
     setFileName('');
+    setDetectedFormatLabel('');
     setHeaders([]);
     setRawRows([]);
     setMapping({});
@@ -147,35 +158,62 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: 'array' });
-      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: '' });
+      const lowerName = file.name.toLowerCase();
+      let workbook: XLSX.WorkBook;
+      if (lowerName.endsWith('.html') || lowerName.endsWith('.htm')) {
+        const htmlText = await file.text();
+        workbook = XLSX.read(htmlText, { type: 'string' });
+      } else {
+        const buffer = await file.arrayBuffer();
+        workbook = XLSX.read(buffer, { type: 'array' });
+      }
 
-      if (rows.length === 0) {
-        toast.warning('Boş dosya', 'Seçtiğiniz dosyada içe aktarılacak satır bulunamadı.');
+      const dataset = extractImportDataset(workbook);
+
+      if (dataset.rows.length === 0) {
+        toast.warning('Boş dosya', 'Seçtiğiniz dosyada içe aktarılacak işlem satırı bulunamadı.');
         return;
       }
 
-      const detectedHeaders = Object.keys(rows[0]);
+      const detectedHeaders = dataset.headers;
       setFileName(file.name);
+      setDetectedFormatLabel(dataset.formatLabel);
       setHeaders(detectedHeaders);
-      setRawRows(rows);
+      setRawRows(dataset.rows);
 
-      // Auto-map matching columns
+      // Auto-map matching columns (exact match first, then substring match)
       const autoMap: Partial<Record<MappingField, string>> = {};
+      const usedHeaders = new Set<string>();
       for (const field of Object.keys(AUTO_MATCH_HINTS) as MappingField[]) {
         const hints = AUTO_MATCH_HINTS[field];
-        const match = detectedHeaders.find((h) => {
+        let match = detectedHeaders.find((h) => {
+          if (usedHeaders.has(h)) return false;
           const low = h.trim().toLowerCase();
-          return hints.some((hint) => low === hint || low.includes(hint));
+          return hints.some((hint) => low === hint);
         });
-        if (match) autoMap[field] = match;
+        if (!match) {
+          match = detectedHeaders.find((h) => {
+            if (usedHeaders.has(h)) return false;
+            const low = h.trim().toLowerCase();
+            return hints.some((hint) => low.includes(hint));
+          });
+        }
+        if (match) {
+          autoMap[field] = match;
+          usedHeaders.add(match);
+        }
       }
       setMapping(autoMap);
       if (!targetAccountId && accounts[0]) setTargetAccountId(accounts[0].id);
+
+      if (dataset.detectedFormat !== 'generic') {
+        toast.success(dataset.formatLabel, `${dataset.rows.length} işlem otomatik olarak ayrıştırıldı.`);
+      }
     } catch {
-      toast.error('Dosya okunamadı', 'Lütfen geçerli bir .csv veya .xlsx dosyası yükleyin.');
+      toast.error(
+        'Dosya okunamadı',
+        'Lütfen geçerli bir .csv, .xlsx, .xls veya MetaTrader 5 .html raporu yükleyin.'
+      );
     } finally {
       e.target.value = '';
     }
@@ -205,28 +243,30 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
       const errors: string[] = [];
       const getVal = (field: MappingField) => (mapping[field] ? row[mapping[field]!] : '');
 
-      const entryDateIso = parseFlexibleDate(getVal('entryDate'));
+      const entryDateIso = parseTradingDate(getVal('entryDate'));
       if (!entryDateIso) errors.push('Geçersiz giriş tarihi');
 
-      const symbol = String(getVal('symbol') || '').trim().toUpperCase();
+      const rawSym = String(getVal('symbol') || '').trim();
+      const symbol = cleanExchangeSymbol(rawSym) || rawSym.toUpperCase();
       if (!symbol) errors.push('Sembol eksik');
 
       const direction = parseDirection(getVal('direction'));
       if (!direction) errors.push('Yön Long/Short olmalı');
 
-      const entryPrice = parseFlexibleNumber(getVal('entryPrice'));
+      const entryPrice = parseTradingNumber(getVal('entryPrice'));
       if (entryPrice === null || entryPrice <= 0) errors.push('Geçersiz giriş fiyatı');
 
-      const quantity = parseFlexibleNumber(getVal('quantity'));
+      const quantity = parseTradingNumber(getVal('quantity'));
       if (quantity === null || quantity <= 0) errors.push('Geçersiz miktar');
 
-      const exitPrice = parseFlexibleNumber(getVal('exitPrice'));
-      const exitDateIso = parseFlexibleDate(getVal('exitDate'));
-      const commission = Math.max(0, parseFlexibleNumber(getVal('commission')) ?? 0);
-      const stopLoss = parseFlexibleNumber(getVal('stopLoss'));
-      const takeProfit = parseFlexibleNumber(getVal('takeProfit'));
-      const explicitNetPnl = parseFlexibleNumber(getVal('netPnl'));
-      const market = parseMarket(getVal('market'), defaultMarket);
+      const exitPrice = parseTradingNumber(getVal('exitPrice'));
+      const exitDateIso = parseTradingDate(getVal('exitDate'));
+      const commission = Math.max(0, parseTradingNumber(getVal('commission')) ?? 0);
+      const stopLoss = parseTradingNumber(getVal('stopLoss'));
+      const takeProfit = parseTradingNumber(getVal('takeProfit'));
+      const explicitNetPnl = parseTradingNumber(getVal('netPnl'));
+      const fallbackMarket = autoDetectMarket && symbol ? guessMarketTypeFromSymbol(symbol) : defaultMarket;
+      const market = parseMarket(getVal('market'), fallbackMarket);
       const strategy = String(getVal('strategy') || '').trim();
       const notes = String(getVal('notes') || '').trim();
 
@@ -283,7 +323,7 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
 
       return { rowNumber: idx + 2, valid: true, errors: [], trade };
     });
-  }, [rawRows, mapping, targetAccountId, accounts, defaultMarket]);
+  }, [rawRows, mapping, targetAccountId, accounts, defaultMarket, autoDetectMarket]);
 
   const validTrades = useMemo(
     () => validatedRows.filter((r) => r.valid && r.trade).map((r) => r.trade!),
@@ -315,8 +355,8 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
     <Modal
       open={open}
       onClose={handleClose}
-      title="CSV / Excel Toplu İşlem İçe Aktarma"
-      subtitle=".csv veya .xlsx dosyası yükleyin, sütunları eşleştirin ve geçerli işlemleri toplu olarak kaydedin"
+      title="MT5 / TradingView / Excel Toplu İçe Aktarma"
+      subtitle="MetaTrader 5 (.xlsx / .html), TradingView (.csv) veya özel tabloları eksiksiz sayı hassasiyetiyle içe aktarın"
       size="2xl"
     >
       <div className="space-y-5">
@@ -327,19 +367,19 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
                 <FileSpreadsheet className="h-6 w-6" />
               </div>
               <p className="text-sm font-semibold text-[var(--text-primary)]">
-                CSV veya Excel (.xlsx) dosyanızı seçin
+                MT5 Raporu, TradingView CSV veya Excel dosyanızı seçin
               </p>
               <p className="text-xs text-[var(--text-secondary)] mt-1 text-center max-w-md">
-                Binance, Interactive Brokers, MetaTrader, TradingView veya kendi Excel tablonuzdan
-                dışa aktardığınız işlem listelerini kolayca eşleştirip aktarabilirsiniz.
+                MetaTrader 5 İşlem Geçmişi (.xlsx / .html), TradingView İşlem Listesi / Emir Geçmişi (.csv)
+                veya kendi tablolarınız otomatik tanınır; giriş ve çıkış fiyatları eksiksiz ayrıştırılır.
               </p>
               <span className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950">
                 <Upload className="h-3.5 w-3.5" />
-                Dosya Seç
+                Dosya Seç (.csv, .xlsx, .html)
               </span>
               <input
                 type="file"
-                accept=".csv,.xlsx,.xls"
+                accept=".csv,.xlsx,.xls,.html,.htm"
                 onChange={handleFileChange}
                 className="hidden"
               />
@@ -363,10 +403,18 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
             {/* File & Target Account Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-3.5">
               <div className="flex items-center gap-2.5">
-                <FileSpreadsheet className="h-5 w-5 text-emerald-500" />
+                <FileSpreadsheet className="h-5 w-5 text-emerald-500 shrink-0" />
                 <div>
-                  <p className="text-xs font-semibold">{fileName}</p>
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-xs font-semibold">{fileName}</p>
+                    {detectedFormatLabel && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                        <Sparkles className="h-2.5 w-2.5" />
+                        {detectedFormatLabel}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
                     {rawRows.length} satır · {headers.length} sütun algılandı
                   </p>
                 </div>
@@ -393,10 +441,22 @@ export function CsvImportModal({ open, onClose }: { open: boolean; onClose: () =
                 </select>
               </div>
               <div>
-                <FieldLabel>Varsayılan Piyasa Türü</FieldLabel>
+                <div className="flex items-center justify-between mb-1">
+                  <FieldLabel>Varsayılan Piyasa Türü</FieldLabel>
+                  <label className="inline-flex items-center gap-1 text-[10px] text-[var(--text-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoDetectMarket}
+                      onChange={(e) => setAutoDetectMarket(e.target.checked)}
+                      className="accent-emerald-500"
+                    />
+                    Sembolden otomatik tanı
+                  </label>
+                </div>
                 <select
                   value={defaultMarket}
                   onChange={(e) => setDefaultMarket(e.target.value as MarketType)}
+                  disabled={autoDetectMarket}
                   className="input-base"
                 >
                   {Object.entries(MARKET_LABELS).map(([k, v]) => (

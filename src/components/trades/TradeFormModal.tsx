@@ -13,6 +13,10 @@ import {
   TrendingDown,
   Minus,
   Compass,
+  Zap,
+  ClipboardPaste,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
@@ -20,6 +24,12 @@ import { useToast } from '@/context/ToastContext';
 import { calculateTradeMetrics } from '@/lib/calculations';
 import { uploadTradeScreenshot, deleteTradeScreenshot } from '@/lib/supabase/storage';
 import { cn, formatPercent, formatRR, formatUSD, toDateInputValue } from '@/lib/format';
+import {
+  cleanExchangeSymbol,
+  guessMarketTypeFromSymbol,
+  parseQuickTradeText,
+  parseTradingNumber,
+} from '@/lib/trading-import';
 import { Badge, Button, FieldLabel, Modal } from '@/components/ui/Primitives';
 import {
   MARKET_LABELS,
@@ -89,6 +99,9 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
   const [uploadingImage, setUploadingImage] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quickPasteOpen, setQuickPasteOpen] = useState(false);
+  const [quickPasteText, setQuickPasteText] = useState('');
+  const [quickMatched, setQuickMatched] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,6 +109,9 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
     Promise.resolve().then(() => {
       if (!active) return;
       setError(null);
+      setQuickPasteOpen(false);
+      setQuickPasteText('');
+      setQuickMatched([]);
       if (editingTrade) {
         setAccountId(editingTrade.accountId);
         setMarket(editingTrade.market);
@@ -165,12 +181,66 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
     };
   }, [open, editingTrade, accounts, selectedAccountId, strategyTags]);
 
-  const parsedEntry = parseFloat(entryPrice);
-  const parsedExit = status === 'closed' && exitPrice !== '' ? parseFloat(exitPrice) : null;
-  const parsedQty = parseFloat(quantity);
-  const parsedCommission = parseFloat(commission) || 0;
-  const parsedSL = stopLoss !== '' ? parseFloat(stopLoss) : null;
-  const parsedTP = takeProfit !== '' ? parseFloat(takeProfit) : null;
+  const applyQuickImport = (rawText: string) => {
+    const parsed = parseQuickTradeText(rawText);
+    if (parsed.matchedFields.length === 0) {
+      toast.warning(
+        'Veri algılanamadı',
+        'MT5 işlem satırı, TradingView pozisyon metni veya grafik linki yapıştırın.'
+      );
+      return;
+    }
+    if (parsed.symbol) setSymbol(parsed.symbol);
+    if (parsed.market) setMarket(parsed.market);
+    if (parsed.direction) setDirection(parsed.direction);
+    if (parsed.status) setStatus(parsed.status);
+    if (parsed.entryPrice !== undefined) setEntryPrice(String(parsed.entryPrice));
+    if (parsed.exitPrice !== undefined) {
+      setExitPrice(String(parsed.exitPrice));
+      setStatus('closed');
+    }
+    if (parsed.stopLoss !== undefined) setStopLoss(String(parsed.stopLoss));
+    if (parsed.takeProfit !== undefined) setTakeProfit(String(parsed.takeProfit));
+    if (parsed.quantity !== undefined) setQuantity(String(parsed.quantity));
+    if (parsed.commission !== undefined) setCommission(String(parsed.commission));
+    if (parsed.entryDate) setEntryDate(toDateInputValue(parsed.entryDate));
+    if (parsed.exitDate) setExitDate(toDateInputValue(parsed.exitDate));
+    if (parsed.netPnl !== undefined) {
+      setManualPnlOverride(true);
+      setCustomNetPnl(String(parsed.netPnl));
+    }
+    setQuickMatched(parsed.matchedFields);
+    const sourceLabel =
+      parsed.source === 'metatrader5'
+        ? 'MetaTrader 5'
+        : parsed.source === 'tradingview'
+          ? 'TradingView'
+          : 'İşlem';
+    toast.success(`${sourceLabel} verileri aktarıldı`, `${parsed.matchedFields.length} alan eksiksiz dolduruldu.`);
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip.trim()) {
+        setQuickPasteText(clip);
+        applyQuickImport(clip);
+      } else {
+        toast.info('Pano boş', 'Önce TradingView veya MetaTrader 5’ten metni kopyalayın.');
+      }
+    } catch {
+      toast.info('Kutuya uzun basıp yapıştırın', 'Tarayıcı pano izni vermedi; metni aşağıdaki alana yapıştırabilirsiniz.');
+    }
+  };
+
+  const parsedEntry = parseTradingNumber(entryPrice) ?? Number.NaN;
+  const parsedExit =
+    status === 'closed' && exitPrice.trim() !== '' ? parseTradingNumber(exitPrice) : null;
+  const parsedQty = parseTradingNumber(quantity) ?? Number.NaN;
+  const parsedCommission = Math.max(0, parseTradingNumber(commission) ?? 0);
+  const parsedSL = stopLoss.trim() !== '' ? parseTradingNumber(stopLoss) : null;
+  const parsedTP = takeProfit.trim() !== '' ? parseTradingNumber(takeProfit) : null;
+  const parsedCustomPnl = customNetPnl.trim() !== '' ? parseTradingNumber(customNetPnl) : null;
 
   const calculated = useMemo(() => {
     if (!Number.isFinite(parsedEntry) || !Number.isFinite(parsedQty)) {
@@ -202,8 +272,8 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
   ]);
 
   const effectiveNetPnl =
-    manualPnlOverride && customNetPnl !== '' && Number.isFinite(parseFloat(customNetPnl))
-      ? Number(parseFloat(customNetPnl).toFixed(2))
+    manualPnlOverride && parsedCustomPnl !== null
+      ? Number(parsedCustomPnl.toFixed(2))
       : calculated.netPnl;
 
   const selectedPlaybook = useMemo(
@@ -285,10 +355,11 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
       }
     }
 
+    const cleanSym = cleanExchangeSymbol(symbol);
     const payload: TradeInput = {
       accountId,
       market,
-      symbol: symbol.trim().toUpperCase(),
+      symbol: cleanSym || symbol.trim().toUpperCase(),
       direction,
       status,
       entryDate: new Date(entryDate).toISOString(),
@@ -353,6 +424,87 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
           </div>
         )}
 
+        {/* TradingView / MetaTrader 5 Quick Import */}
+        <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setQuickPasteOpen((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-emerald-500/[0.06] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="h-6 w-6 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                <Zap className="h-3.5 w-3.5 text-emerald-500" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                  TradingView / MetaTrader 5 Hızlı Aktar
+                </p>
+                <p className="text-[10px] text-[var(--text-muted)] truncate">
+                  MT5 satırı, iPhone işlem özeti veya TV pozisyon metnini yapıştır — giriş/çıkış eksiksiz dolsun
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-semibold text-emerald-500">
+              <span className="hidden sm:inline">{quickPasteOpen ? 'Gizle' : 'Aç'}</span>
+              {quickPasteOpen ? (
+                <ChevronUp className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </div>
+          </button>
+
+          {quickPasteOpen && (
+            <div className="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-emerald-500/15">
+              <textarea
+                rows={3}
+                value={quickPasteText}
+                onChange={(e) => setQuickPasteText(e.target.value)}
+                placeholder={`Örn. MT5: XAUUSD, sell 0.50\n3 594.33 → 3 582.10  S/L: 3 596.33  T/P: 3 541.81\nÖrn. TV: BINANCE:BTCUSDT Long Giriş: 50.250,50 SL: 49.800 TP: 52.100,25`}
+                className="input-base !text-xs font-num w-full resize-y"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="xs"
+                    onClick={() => applyQuickImport(quickPasteText)}
+                    disabled={!quickPasteText.trim()}
+                  >
+                    <Zap className="h-3 w-3" />
+                    <span>Verileri Doldur</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => void handlePasteFromClipboard()}
+                  >
+                    <ClipboardPaste className="h-3 w-3" />
+                    <span>Panodan Yapıştır</span>
+                  </Button>
+                </div>
+                <span className="text-[10px] text-[var(--text-muted)]">
+                  Nokta, virgül ve boşluklu tüm ondalıklar korunur
+                </span>
+              </div>
+
+              {quickMatched.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {quickMatched.map((item) => (
+                    <span
+                      key={item}
+                      className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-num font-semibold text-emerald-400"
+                    >
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Section 1: Core Setup */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div>
@@ -393,6 +545,15 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
               type="text"
               value={symbol}
               onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+              onBlur={() => {
+                if (symbol.includes(':') || symbol.includes('.')) {
+                  const cleaned = cleanExchangeSymbol(symbol);
+                  if (cleaned) {
+                    setSymbol(cleaned);
+                    setMarket(guessMarketTypeFromSymbol(cleaned));
+                  }
+                }
+              }}
               placeholder="BTCUSDT, EURUSD, AAPL..."
               className="input-base font-num uppercase"
               required
@@ -497,11 +658,12 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
           <div>
             <FieldLabel required>Giriş Fiyatı ($)</FieldLabel>
             <input
-              type="number"
-              step="any"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               value={entryPrice}
               onChange={(e) => setEntryPrice(e.target.value)}
-              placeholder="0.00"
+              placeholder="3594.33 veya 50.250,50"
               className="input-base font-num"
               required
             />
@@ -510,12 +672,13 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
           <div>
             <FieldLabel required={status === 'closed'}>Çıkış Fiyatı ($)</FieldLabel>
             <input
-              type="number"
-              step="any"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               value={exitPrice}
               onChange={(e) => setExitPrice(e.target.value)}
               disabled={status === 'open'}
-              placeholder={status === 'open' ? 'Açık' : '0.00'}
+              placeholder={status === 'open' ? 'Açık' : '3582.10'}
               className="input-base font-num"
               required={status === 'closed'}
             />
@@ -526,11 +689,12 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
               Miktar / Lot
             </FieldLabel>
             <input
-              type="number"
-              step="any"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              placeholder="1.0"
+              placeholder="0.50"
               className="input-base font-num"
               required
             />
@@ -539,9 +703,9 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
           <div>
             <FieldLabel hint="USD">Komisyon / Ücret</FieldLabel>
             <input
-              type="number"
-              step="any"
-              min="0"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               value={commission}
               onChange={(e) => setCommission(e.target.value)}
               placeholder="0.00"
@@ -552,8 +716,9 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
           <div>
             <FieldLabel>Stop Loss (SL)</FieldLabel>
             <input
-              type="number"
-              step="any"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               value={stopLoss}
               onChange={(e) => setStopLoss(e.target.value)}
               placeholder="Opsiyonel"
@@ -564,8 +729,9 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
           <div>
             <FieldLabel>Take Profit (TP)</FieldLabel>
             <input
-              type="number"
-              step="any"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               value={takeProfit}
               onChange={(e) => setTakeProfit(e.target.value)}
               placeholder="Opsiyonel"
@@ -617,8 +783,9 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
               <span className="text-[11px] text-[var(--text-muted)] block">Net Kâr / Zarar</span>
               {manualPnlOverride && status === 'closed' ? (
                 <input
-                  type="number"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   value={customNetPnl}
                   onChange={(e) => setCustomNetPnl(e.target.value)}
                   className="input-base font-num !py-1 mt-1 text-sm font-bold"
