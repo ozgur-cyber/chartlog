@@ -23,6 +23,7 @@ import {
   RotateCcw,
   Sparkles,
   Newspaper,
+  ClipboardCheck,
 } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { Button, Skeleton } from '@/components/ui/Primitives';
@@ -39,6 +40,8 @@ const NAV_ITEMS = [
   { href: '/islemler', label: 'İşlem Günlüğü', icon: ListOrdered },
   { href: '/takvim', label: 'Kâr-Zarar Takvimi', icon: CalendarDays },
   { href: '/ekonomik-takvim', label: 'Ekonomik Takvim', icon: Newspaper },
+  { href: '/gunluk-plan', label: 'Sabah Rutini & Plan', icon: ClipboardCheck },
+  { href: '/koc', label: 'Performans Koçu', icon: Sparkles },
   { href: '/playbook', label: 'Playbook & Kurallar', icon: BookOpenCheck },
   { href: '/hesaplayici', label: 'Risk Hesaplayıcı', icon: Calculator },
   { href: '/etiketler', label: 'Strateji & Psikoloji', icon: Tags },

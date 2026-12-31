@@ -29,6 +29,8 @@ import {
   Share2,
   Brain,
   CheckCircle2,
+  ClipboardCheck,
+  Sparkles,
 } from 'lucide-react';
 import { useData } from '@/context/DataContext';
 import {
@@ -41,6 +43,7 @@ import {
 } from '@/lib/calculations';
 import { cn, formatDateTR, formatPercent, formatRR, formatUSD } from '@/lib/format';
 import { Badge, Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
+import { LivePricesStrip } from '@/components/market/LivePricesStrip';
 import { MARKET_LABELS } from '@/types';
 
 export default function DashboardPage() {
@@ -91,6 +94,11 @@ export default function DashboardPage() {
     [filteredTradesByAccount]
   );
 
+  const openTrades = useMemo(
+    () => filteredTradesByAccount.filter((t) => t.status === 'open'),
+    [filteredTradesByAccount]
+  );
+
   if (loading) {
     return (
       <div className="space-y-5">
@@ -121,6 +129,18 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/gunluk-plan">
+            <Button variant="secondary" size="sm">
+              <ClipboardCheck className="h-3.5 w-3.5 text-emerald-500" />
+              Günlük Plan
+            </Button>
+          </Link>
+          <Link href="/koc">
+            <Button variant="secondary" size="sm">
+              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+              Performans Koçu
+            </Button>
+          </Link>
           <Link href="/takvim">
             <Button variant="secondary" size="sm">
               <CalendarDays className="h-3.5 w-3.5" />
@@ -141,6 +161,9 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* Live Global Market Quotes & Open-Trade Live Unrealized P&L */}
+      <LivePricesStrip openTrades={openTrades} />
 
       {/* Empty State if no trades */}
       {filteredTradesByAccount.length === 0 ? (
