@@ -31,6 +31,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import { useData } from '@/context/DataContext';
 import {
@@ -129,6 +130,12 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/topluluk">
+            <Button variant="secondary" size="sm">
+              <Users className="h-3.5 w-3.5 text-sky-400" />
+              Topluluk
+            </Button>
+          </Link>
           <Link href="/gunluk-plan">
             <Button variant="secondary" size="sm">
               <ClipboardCheck className="h-3.5 w-3.5 text-emerald-500" />
