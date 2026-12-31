@@ -35,12 +35,16 @@ import {
 import {
   DEFAULT_NEWS_ALERT_SETTINGS,
   downloadCalendarIcs,
-  ensureServiceWorker,
+  getActivePushSubscription,
   getNotificationSupport,
   loadNewsAlertSettings,
   playAlertChime,
   saveNewsAlertSettings,
   sendBrowserNotification,
+  sendServerTestPush,
+  subscribeToBackgroundPush,
+  syncBackgroundPushPreferences,
+  unsubscribeFromBackgroundPush,
   type AlertLeadMinutes,
   type NewsAlertSettings,
 } from '@/lib/news-alerts';
@@ -162,21 +166,30 @@ export default function EconomicCalendarPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  // News Alert Settings
+  // News Alert & Background Push Settings
   const [alertSettings, setAlertSettings] = useState<NewsAlertSettings>(DEFAULT_NEWS_ALERT_SETTINGS);
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'unsupported'>('default');
   const [isIosSafariBrowser, setIsIosSafariBrowser] = useState(false);
+  const [togglingPush, setTogglingPush] = useState(false);
   const [testingAlert, setTestingAlert] = useState(false);
 
   useEffect(() => {
     let active = true;
-    Promise.resolve().then(() => {
-      if (!active) return;
-      setAlertSettings(loadNewsAlertSettings());
+    async function hydrateAlertState() {
+      const saved = loadNewsAlertSettings();
       const sup = getNotificationSupport();
+      const existingSub = await getActivePushSubscription();
+      if (!active) return;
       setNotifyPermission(sup.permission);
       setIsIosSafariBrowser(sup.isIosSafariBrowser);
-    });
+      const hasRealPush = Boolean(existingSub && sup.permission === 'granted');
+      const merged = { ...saved, pushSubscribed: hasRealPush };
+      setAlertSettings(merged);
+      if (hasRealPush !== saved.pushSubscribed) {
+        saveNewsAlertSettings(merged);
+      }
+    }
+    void hydrateAlertState();
     return () => {
       active = false;
     };
@@ -186,62 +199,100 @@ export default function EconomicCalendarPage() {
     setAlertSettings((prev) => {
       const next = { ...prev, ...patch };
       saveNewsAlertSettings(next);
+      if (next.pushSubscribed) {
+        void syncBackgroundPushPreferences({
+          leadMinutes: next.leadMinutes,
+          onlyUsd: next.onlyUsd,
+          onlyHighImpact: next.onlyHighImpact,
+        });
+      }
       return next;
     });
   }, []);
 
   const handleToggleAlerts = async () => {
-    const nextEnabled = !alertSettings.enabled;
-    if (nextEnabled) {
-      let perm: NotificationPermission | 'unsupported' = getNotificationSupport().permission;
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        if (Notification.permission === 'default') {
-          try {
-            perm = await Notification.requestPermission();
-          } catch {
-            perm = Notification.permission;
-          }
+    const turningOn = !alertSettings.enabled || !alertSettings.pushSubscribed;
+    setTogglingPush(true);
+    try {
+      if (turningOn) {
+        const res = await subscribeToBackgroundPush({
+          leadMinutes: alertSettings.leadMinutes,
+          onlyUsd: alertSettings.onlyUsd,
+          onlyHighImpact: alertSettings.onlyHighImpact,
+        });
+        const sup = getNotificationSupport();
+        setNotifyPermission(sup.permission);
+
+        if (res.ok) {
+          const next: NewsAlertSettings = {
+            ...alertSettings,
+            enabled: true,
+            browserNotifyEnabled: true,
+            pushSubscribed: true,
+          };
+          setAlertSettings(next);
+          saveNewsAlertSettings(next);
+          if (next.soundEnabled) playAlertChime();
+          toast.success(
+            'Arka plan Push bildirimleri aktif!',
+            `Site tamamen kapalıyken bile kritik haberlerden ${next.leadMinutes} dk önce telefonuna bildirim gelecek.`
+          );
         } else {
-          perm = Notification.permission;
+          // Fall back to in-app live alerts while clearly explaining iOS Home Screen requirement if needed
+          const next: NewsAlertSettings = {
+            ...alertSettings,
+            enabled: true,
+            browserNotifyEnabled: sup.permission === 'granted',
+            pushSubscribed: false,
+          };
+          setAlertSettings(next);
+          saveNewsAlertSettings(next);
+          if (next.soundEnabled) playAlertChime();
+          toast.info('Uygulama içi alarm açıldı', res.reason || 'Arka plan Push bu tarayıcıda desteklenmiyor.');
         }
-        setNotifyPermission(perm);
-        if (perm === 'granted') {
-          await ensureServiceWorker();
-        }
+      } else {
+        await unsubscribeFromBackgroundPush();
+        const next: NewsAlertSettings = {
+          ...alertSettings,
+          enabled: false,
+          pushSubscribed: false,
+        };
+        setAlertSettings(next);
+        saveNewsAlertSettings(next);
+        toast.info('Arka plan bildirimleri kapatıldı');
       }
-      updateAlertSettings({ enabled: true, browserNotifyEnabled: perm === 'granted' });
-      if (alertSettings.soundEnabled) playAlertChime();
-      toast.success(
-        'Canlı haber alarmları açıldı',
-        `Seçili haberlerden ${alertSettings.leadMinutes} dk önce sesli ve görsel uyarı alacaksın.`
-      );
-    } else {
-      updateAlertSettings({ enabled: false });
-      toast.info('Canlı haber alarmları kapatıldı');
+    } finally {
+      setTogglingPush(false);
     }
   };
 
   const handleTestAlert = async () => {
     setTestingAlert(true);
     try {
-      let perm: NotificationPermission | 'unsupported' = getNotificationSupport().permission;
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-        try {
-          perm = await Notification.requestPermission();
-          setNotifyPermission(perm);
-        } catch {
-          // ignore
+      if (alertSettings.soundEnabled) playAlertChime();
+
+      if (alertSettings.pushSubscribed) {
+        const pushRes = await sendServerTestPush(alertSettings.leadMinutes);
+        if (pushRes.ok) {
+          toast.success(
+            'Gerçek sunucu Push bildirimi gönderildi!',
+            'Birkaç saniye içinde telefonunun/bilgisayarının bildirim merkezine düşecek.'
+          );
+          return;
         }
       }
-      if (alertSettings.soundEnabled) playAlertChime();
+
       const title = `🔴 ${alertSettings.leadMinutes} dk sonra: Tarım Dışı İstihdam (NFP)`;
       const body = '🇺🇸 USD · Beklenti: 70K · Önceki: -6K · Test bildirimi başarılı!';
-      const sentNative = perm === 'granted' ? await sendBrowserNotification(title, body, `test-${Date.now()}`) : false;
+      const sentNative =
+        notifyPermission === 'granted'
+          ? await sendBrowserNotification(title, body, `test-${Date.now()}`)
+          : false;
       toast.success(
         title,
         sentNative
-          ? 'Sistem bildirimi + sesli uyarı başarıyla tetiklendi!'
-          : 'Uygulama içi uyarı + sesli zil çalıştı! Kilit ekranı alarmı için iPhone Takvimine Ekle butonunu kullanabilirsin.'
+          ? 'Tarayıcı bildirimi + sesli uyarı çalıştı!'
+          : 'Uygulama içi uyarı + sesli zil çalıştı! Site kapalıyken bildirim için ana ekrandaki ChartLog ikonundan "Arka Plan Bildirimini Aç"a bas.'
       );
     } finally {
       setTestingAlert(false);
@@ -676,11 +727,15 @@ export default function EconomicCalendarPage() {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
-                  Haber Öncesi Bildirim &amp; iPhone Alarmı
+                  Arka Plan Haber Bildirimleri (Push)
                 </h2>
-                {alertSettings.enabled ? (
+                {alertSettings.pushSubscribed ? (
                   <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
-                    Aktif · {alertSettings.leadMinutes} dk önce
+                    Arka Plan Push Aktif · {alertSettings.leadMinutes} dk önce
+                  </span>
+                ) : alertSettings.enabled ? (
+                  <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-400">
+                    Sadece Uygulama İçi · {alertSettings.leadMinutes} dk önce
                   </span>
                 ) : (
                   <span className="rounded-full bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
@@ -689,8 +744,9 @@ export default function EconomicCalendarPage() {
                 )}
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                Kritik haberler gelmeden önce seçtiğin sürede sesli/görsel uyarı al veya tüm kritik
-                haberleri tek dokunuşla iPhone Takvim kilit ekranı alarmı olarak ekle.
+                {alertSettings.pushSubscribed
+                  ? 'Site tamamen kapalıyken bile sunucu her 5 dakikada bir kontrol eder ve haberden önce telefonuna kilit ekranı bildirimi atar.'
+                  : 'Site kapalıyken bile telefonuna otomatik kilit ekranı bildirimi gelmesi için Arka Plan Bildirimini Aç.'}
               </p>
             </div>
           </div>
@@ -698,18 +754,19 @@ export default function EconomicCalendarPage() {
           <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
             <Button
               size="sm"
-              variant={alertSettings.enabled ? 'secondary' : 'primary'}
+              loading={togglingPush}
+              variant={alertSettings.pushSubscribed ? 'secondary' : 'primary'}
               onClick={handleToggleAlerts}
             >
-              {alertSettings.enabled ? (
+              {alertSettings.pushSubscribed ? (
                 <>
                   <BellOff className="h-3.5 w-3.5" />
-                  <span>Alarmı Kapat</span>
+                  <span>Bildirimi Kapat</span>
                 </>
               ) : (
                 <>
                   <BellRing className="h-3.5 w-3.5" />
-                  <span>Canlı Alarmı Aç</span>
+                  <span>Arka Plan Bildirimini Aç</span>
                 </>
               )}
             </Button>
