@@ -632,23 +632,23 @@ export default function EconomicCalendarPage() {
         {/* Live Market Sessions Card */}
         <div className="lg:col-span-7 surface-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center text-emerald-500">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="h-8 w-8 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center text-emerald-500 shrink-0">
                 <Globe2 className="h-4 w-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
                   Canlı Piyasa Seansları
                 </p>
-                <p className="text-[11px] text-[var(--text-muted)]">
+                <p className="text-[11px] text-[var(--text-muted)] truncate">
                   {sessionsState.isWeekendClosed
                     ? 'Hafta sonu — Forex & Emtia kapalı (Kripto 7/24 açık)'
-                    : 'Aktif işlem seansları yerel saatinize göre hesaplanır'}
+                    : 'Yaz/Kış (DST) otomatik · Yerel saatinize göre canlı hesaplanır'}
                 </p>
               </div>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-2.5 py-1.5 font-num text-xs font-semibold text-[var(--text-primary)]">
+            <div className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-2.5 py-1.5 font-num text-xs font-semibold text-[var(--text-primary)] shrink-0">
               <CalendarClock className="h-3.5 w-3.5 text-emerald-500" />
               <span>
                 {now.toLocaleTimeString('tr-TR', {
@@ -660,43 +660,127 @@ export default function EconomicCalendarPage() {
             </div>
           </div>
 
+          {/* Active Overlap or Weekend Reopen Banner */}
+          {sessionsState.isWeekendClosed && sessionsState.weekendReopenText ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3 py-2 text-[11px]">
+              <span className="font-semibold text-indigo-400">
+                Hafta Sonu Kapanışı · Pazar 17:00 NY (Pazartesi açılışı)
+              </span>
+              <span className="font-num font-bold text-indigo-400">
+                {sessionsState.weekendReopenText}
+              </span>
+            </div>
+          ) : sessionsState.activeOverlap ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Flame className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                <span className="font-bold text-amber-500 truncate">
+                  {sessionsState.activeOverlap.name} Aktif
+                </span>
+                <span className="text-[var(--text-secondary)] hidden sm:inline truncate">
+                  · {sessionsState.activeOverlap.volumeNote}
+                </span>
+              </div>
+              <span className="font-num font-bold text-amber-500 shrink-0">
+                {sessionsState.activeOverlap.localHoursText}
+              </span>
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {sessionsState.sessions.map((s) => (
               <div
                 key={s.id}
+                title={`${s.name} yerel saati: ${s.cityHoursText} ${s.tzAbbr}`}
                 className={cn(
-                  'rounded-xl border p-3 transition-colors',
+                  'rounded-xl border p-2.5 sm:p-3 transition-colors min-w-0 flex flex-col justify-between gap-1.5',
                   s.isOpen
                     ? 'bg-emerald-500/10 border-emerald-500/30'
                     : 'bg-[var(--bg-surface-alt)]/70 border-[var(--border-subtle)]'
                 )}
               >
-                <div className="flex items-center justify-between gap-1 mb-1.5">
+                <div className="flex items-center justify-between gap-1">
                   <span
                     className={cn(
-                      'inline-flex items-center gap-1 text-[10px] font-semibold',
+                      'inline-flex items-center gap-1 text-[10px] font-bold',
                       s.isOpen ? 'text-emerald-500' : 'text-[var(--text-muted)]'
                     )}
                   >
                     <span
                       className={cn(
-                        'h-1.5 w-1.5 rounded-full',
+                        'h-1.5 w-1.5 rounded-full shrink-0',
                         s.isOpen ? 'bg-emerald-500 animate-pulse' : 'bg-[var(--text-muted)]/50'
                       )}
                     />
                     {s.isOpen ? 'AÇIK' : 'KAPALI'}
                   </span>
+                  <span className="font-num text-[10px] text-[var(--text-muted)] truncate">
+                    {s.cityClockText} {s.tzAbbr}
+                  </span>
                 </div>
-                <p className="text-xs font-bold text-[var(--text-primary)] truncate">{s.name}</p>
-                <p className="text-[10px] text-[var(--text-muted)] truncate mt-0.5">{s.city}</p>
-                <p className="font-num text-[11px] font-medium text-[var(--text-secondary)] mt-2">
-                  {s.localHoursText}
-                </p>
+
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                    <span className="mr-1" aria-hidden>
+                      {s.flag}
+                    </span>
+                    {s.name}
+                  </p>
+                  <p className="text-[10px] text-[var(--text-muted)] truncate mt-0.5">
+                    {s.pairsHint}
+                  </p>
+                </div>
+
+                <div className="space-y-1 pt-0.5">
+                  <p className="font-num text-[11px] font-semibold text-[var(--text-secondary)]">
+                    {s.localHoursText}
+                  </p>
+                  <div className="h-1 w-full rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all duration-500',
+                        s.isOpen ? 'bg-emerald-500' : 'bg-transparent'
+                      )}
+                      style={{ width: `${s.progressPercent}%` }}
+                    />
+                  </div>
+                  <p
+                    className={cn(
+                      'font-num text-[10px] truncate',
+                      s.isOpen ? 'text-emerald-500 font-medium' : 'text-[var(--text-muted)]'
+                    )}
+                  >
+                    {s.countdownLabel}
+                  </p>
+                </div>
               </div>
             ))}
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] pt-0.5">
+          {/* Dynamic DST-Adjusted Overlap Strip */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="text-[10px] font-semibold text-[var(--text-muted)] mr-0.5">
+              Çakışmalar:
+            </span>
+            {sessionsState.overlaps.map((ov) => (
+              <span
+                key={ov.id}
+                title={ov.volumeNote}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-num',
+                  ov.isOpen
+                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-500 font-bold'
+                    : 'bg-[var(--bg-surface-alt)]/70 border-[var(--border-subtle)] text-[var(--text-muted)]'
+                )}
+              >
+                {ov.isOpen && <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />}
+                <span>{ov.shortName}</span>
+                <span className="opacity-85">{ov.localHoursText}</span>
+              </span>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
             <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
             <span>
               Kırmızı klasör (Yüksek Etki) USD haberlerinden 15 dakika önce ve sonra yüksek spread

@@ -325,88 +325,407 @@ export function translateEvent(title: string): { trTitle: string; note?: string;
 }
 
 export interface MarketSessionInfo {
-  id: 'asia' | 'london' | 'newyork' | 'overlap';
+  id: 'sydney' | 'tokyo' | 'london' | 'newyork';
   name: string;
+  flag: string;
   city: string;
-  openUtc: number; // hour in UTC (0-23)
-  closeUtc: number; // hour in UTC (0-23)
-  isOpen: boolean;
+  timeZone: string;
+  tzAbbr: string;
+  cityClockText: string;
   localHoursText: string;
-  accent: string;
+  cityHoursText: string;
+  pairsHint: string;
+  isOpen: boolean;
+  progressPercent: number;
+  countdownLabel: string;
+  openUtcMin: number;
+  closeUtcMin: number;
 }
 
-function isForexWeekend(now: Date): boolean {
-  const day = now.getUTCDay(); // 0=Sun, 5=Fri, 6=Sat
-  const hour = now.getUTCHours();
-  if (day === 6) return true; // All Saturday UTC
-  if (day === 5 && hour >= 22) return true; // Friday after 22:00 UTC
-  if (day === 0 && hour < 22) return true; // Sunday before 22:00 UTC
-  return false;
+export interface SessionOverlapInfo {
+  id: 'london-ny' | 'tokyo-london' | 'sydney-tokyo';
+  name: string;
+  shortName: string;
+  volumeNote: string;
+  localHoursText: string;
+  isOpen: boolean;
 }
 
-function formatHourInLocalTz(utcHour: number): string {
-  const d = new Date();
-  d.setUTCHours(utcHour, 0, 0, 0);
-  return d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-}
-
-export function getMarketSessionsStatus(now: Date): {
+export interface MarketSessionsState {
   isWeekendClosed: boolean;
+  weekendReopenText: string | null;
   sessions: MarketSessionInfo[];
-} {
-  const weekend = isForexWeekend(now);
-  const utcHour = now.getUTCHours() + now.getUTCMinutes() / 60;
+  overlaps: SessionOverlapInfo[];
+  activeOverlap: SessionOverlapInfo | null;
+}
 
-  const isInRange = (start: number, end: number) => {
-    if (weekend) return false;
-    if (start < end) return utcHour >= start && utcHour < end;
-    return utcHour >= start || utcHour < end;
+const WEEKDAY_MAP: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+interface ZonedParts {
+  weekdayIdx: number;
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+function getZonedParts(date: Date, timeZone: string): ZonedParts {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '0';
+  const weekdayStr = get('weekday');
+
+  return {
+    weekdayIdx: WEEKDAY_MAP[weekdayStr] ?? 0,
+    year: Number(get('year')),
+    month: Number(get('month')),
+    day: Number(get('day')),
+    hour: Number(get('hour')) % 24,
+    minute: Number(get('minute')),
+    second: Number(get('second')),
+  };
+}
+
+function getTimeZoneOffsetMinutes(date: Date, timeZone: string): number {
+  const p = getZonedParts(date, timeZone);
+  const asUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return Math.round((asUtcMs - date.getTime()) / 60000);
+}
+
+function getTimeZoneShortName(date: Date, timeZone: string, offsetMin: number): string {
+  if (timeZone === 'Australia/Sydney') return offsetMin >= 660 ? 'AEDT' : 'AEST';
+  if (timeZone === 'Asia/Tokyo') return 'JST';
+  if (timeZone === 'Europe/London') return offsetMin >= 60 ? 'BST' : 'GMT';
+  if (timeZone === 'America/New_York') return offsetMin >= -240 ? 'EDT' : 'EST';
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'short',
+    }).formatToParts(date);
+    return parts.find((p) => p.type === 'timeZoneName')?.value || '';
+  } catch {
+    return '';
+  }
+}
+
+function modDay(minutes: number): number {
+  return ((minutes % 1440) + 1440) % 1440;
+}
+
+function formatMinuteOfDay(totalMinutes: number): string {
+  const m = modDay(Math.round(totalMinutes));
+  const hh = String(Math.floor(m / 60)).padStart(2, '0');
+  const mm = String(m % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function formatShortDuration(totalMinutes: number): string {
+  const mins = Math.max(1, Math.round(totalMinutes));
+  const d = Math.floor(mins / 1440);
+  const h = Math.floor((mins % 1440) / 60);
+  const m = mins % 60;
+  if (d > 0) return `${d}g ${h}s ${m}dk`;
+  if (h > 0) return `${h}s ${String(m).padStart(2, '0')}dk`;
+  return `${m}dk`;
+}
+
+/**
+ * Global Forex Market Weekend Rule (Interbank / BabyPips / ForexFactory standard):
+ * Opens Sunday 17:00 America/New_York, closes Friday 17:00 America/New_York.
+ */
+function getForexWeekendState(now: Date): { isClosed: boolean; minutesToReopen: number | null } {
+  const ny = getZonedParts(now, 'America/New_York');
+  const nyMinOfDay = ny.hour * 60 + ny.minute;
+  const closeAt = 17 * 60; // 17:00 NY
+
+  if (ny.weekdayIdx === 5 && nyMinOfDay >= closeAt) {
+    // Friday >= 17:00 NY -> Sunday 17:00 NY (48h from Friday 17:00)
+    const elapsed = nyMinOfDay - closeAt;
+    return { isClosed: true, minutesToReopen: 48 * 60 - elapsed };
+  }
+  if (ny.weekdayIdx === 6) {
+    // Saturday NY -> remaining today + Sunday until 17:00 NY
+    const remainingSat = 1440 - nyMinOfDay;
+    return { isClosed: true, minutesToReopen: remainingSat + closeAt };
+  }
+  if (ny.weekdayIdx === 0 && nyMinOfDay < closeAt) {
+    // Sunday before 17:00 NY
+    return { isClosed: true, minutesToReopen: closeAt - nyMinOfDay };
+  }
+  return { isClosed: false, minutesToReopen: null };
+}
+
+interface SessionSpec {
+  id: MarketSessionInfo['id'];
+  name: string;
+  flag: string;
+  city: string;
+  timeZone: string;
+  openLocalHour: number;
+  closeLocalHour: number;
+  pairsHint: string;
+}
+
+// Official industry-standard Forex local session hours (DST auto-adjusts via IANA timeZone)
+const SESSION_SPECS: SessionSpec[] = [
+  {
+    id: 'sydney',
+    name: 'Sidney',
+    flag: '🇦🇺',
+    city: 'Pasifik Açılışı',
+    timeZone: 'Australia/Sydney',
+    openLocalHour: 8,
+    closeLocalHour: 17,
+    pairsHint: 'AUD, NZD',
+  },
+  {
+    id: 'tokyo',
+    name: 'Tokyo',
+    flag: '🇯🇵',
+    city: 'Asya Seansı',
+    timeZone: 'Asia/Tokyo',
+    openLocalHour: 9,
+    closeLocalHour: 18,
+    pairsHint: 'JPY, Altın',
+  },
+  {
+    id: 'london',
+    name: 'Londra',
+    flag: '🇬🇧',
+    city: 'Avrupa / En Büyük',
+    timeZone: 'Europe/London',
+    openLocalHour: 8,
+    closeLocalHour: 17,
+    pairsHint: 'EUR, GBP, XAU',
+  },
+  {
+    id: 'newyork',
+    name: 'New York',
+    flag: '🇺🇸',
+    city: 'ABD / Haber Seansı',
+    timeZone: 'America/New_York',
+    openLocalHour: 8,
+    closeLocalHour: 17,
+    pairsHint: 'USD, XAU, NAS100',
+  },
+];
+
+function computeOverlapUtcRange(
+  aOpen: number,
+  aClose: number,
+  bOpen: number,
+  bClose: number
+): { startUtc: number; endUtc: number } | null {
+  // Represent intervals on [0, 2880) to handle wrap-around cleanly (e.g. Sydney 21:00–06:00 UTC)
+  const expand = (o: number, c: number): Array<[number, number]> => {
+    if (o < c) {
+      return [
+        [o, c],
+        [o + 1440, c + 1440],
+      ];
+    }
+    return [
+      [o, c + 1440],
+      [o + 1440, c + 2880],
+    ];
   };
 
-  const sessions: MarketSessionInfo[] = [
-    {
-      id: 'asia',
-      name: 'Asya Seansı',
-      city: 'Tokyo / Sidney',
-      openUtc: 0,
-      closeUtc: 9,
-      isOpen: isInRange(0, 9),
-      localHoursText: `${formatHourInLocalTz(0)} – ${formatHourInLocalTz(9)}`,
-      accent: 'sky',
-    },
-    {
-      id: 'london',
-      name: 'Londra Seansı',
-      city: 'Avrupa Açılışı',
-      openUtc: 8,
-      closeUtc: 17,
-      isOpen: isInRange(8, 17),
-      localHoursText: `${formatHourInLocalTz(8)} – ${formatHourInLocalTz(17)}`,
-      accent: 'amber',
-    },
-    {
-      id: 'newyork',
-      name: 'New York Seansı',
-      city: 'ABD Piyasası',
-      openUtc: 13,
-      closeUtc: 22,
-      isOpen: isInRange(13, 22),
-      localHoursText: `${formatHourInLocalTz(13)} – ${formatHourInLocalTz(22)}`,
-      accent: 'emerald',
-    },
-    {
-      id: 'overlap',
-      name: 'Londra–NY Çakışma',
-      city: 'En Yüksek Hacim',
-      openUtc: 13,
-      closeUtc: 17,
-      isOpen: isInRange(13, 17),
-      localHoursText: `${formatHourInLocalTz(13)} – ${formatHourInLocalTz(17)}`,
-      accent: 'violet',
-    },
-  ];
+  for (const [s1, e1] of expand(aOpen, aClose)) {
+    for (const [s2, e2] of expand(bOpen, bClose)) {
+      const start = Math.max(s1, s2);
+      const end = Math.min(e1, e2);
+      if (end > start) {
+        return { startUtc: modDay(start), endUtc: modDay(end) };
+      }
+    }
+  }
+  return null;
+}
 
-  return { isWeekendClosed: weekend, sessions };
+export function getMarketSessionsStatus(
+  now: Date,
+  displayTimeZone?: string
+): MarketSessionsState {
+  const userTz =
+    displayTimeZone ||
+    (() => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul';
+      } catch {
+        return 'Europe/Istanbul';
+      }
+    })();
+
+  const userOffsetMin = getTimeZoneOffsetMinutes(now, userTz);
+  const weekend = getForexWeekendState(now);
+  const nyNow = getZonedParts(now, 'America/New_York');
+  // Minutes until Sunday 17:00 NY reopen when today is Friday before 17:00 NY
+  const fridayMinutesUntilSundayReopen =
+    nyNow.weekdayIdx === 5 && nyNow.hour * 60 + nyNow.minute < 17 * 60
+      ? 17 * 60 - (nyNow.hour * 60 + nyNow.minute) + 48 * 60
+      : null;
+
+  const sessions: MarketSessionInfo[] = SESSION_SPECS.map((spec) => {
+    const cityParts = getZonedParts(now, spec.timeZone);
+    const cityOffsetMin = getTimeZoneOffsetMinutes(now, spec.timeZone);
+    const tzAbbr = getTimeZoneShortName(now, spec.timeZone, cityOffsetMin);
+
+    const openLocalMin = spec.openLocalHour * 60;
+    const closeLocalMin = spec.closeLocalHour * 60;
+    const cityMinOfDay = cityParts.hour * 60 + cityParts.minute;
+    const isWeekdayInCity = cityParts.weekdayIdx >= 1 && cityParts.weekdayIdx <= 5;
+
+    const isOpen =
+      !weekend.isClosed &&
+      isWeekdayInCity &&
+      cityMinOfDay >= openLocalMin &&
+      cityMinOfDay < closeLocalMin;
+
+    const openUtcMin = modDay(openLocalMin - cityOffsetMin);
+    const closeUtcMin = modDay(closeLocalMin - cityOffsetMin);
+
+    const openUserMin = modDay(openUtcMin + userOffsetMin);
+    const closeUserMin = modDay(closeUtcMin + userOffsetMin);
+
+    const totalSpan = closeLocalMin - openLocalMin;
+    const progressPercent = isOpen
+      ? Math.max(0, Math.min(100, Math.round(((cityMinOfDay - openLocalMin) / totalSpan) * 100)))
+      : 0;
+
+    let countdownLabel = '';
+    if (isOpen) {
+      countdownLabel = `Kapanışa ${formatShortDuration(closeLocalMin - cityMinOfDay)}`;
+    } else if (weekend.isClosed && weekend.minutesToReopen !== null) {
+      countdownLabel = `Piyasa açılışı: ${formatShortDuration(weekend.minutesToReopen)}`;
+    } else {
+      // Compute next weekday opening in city's local time
+      let daysAhead = 0;
+      if (cityParts.weekdayIdx === 6) {
+        daysAhead = 2; // Sat -> Mon
+      } else if (cityParts.weekdayIdx === 0) {
+        daysAhead = 1; // Sun -> Mon
+      } else if (cityMinOfDay >= closeLocalMin) {
+        daysAhead = cityParts.weekdayIdx === 5 ? 3 : 1; // Fri evening -> Mon, else tomorrow
+      }
+      let minsUntilOpen = daysAhead * 1440 + (openLocalMin - cityMinOfDay);
+      if (
+        fridayMinutesUntilSundayReopen !== null &&
+        (cityParts.weekdayIdx === 6 ||
+          (cityParts.weekdayIdx === 5 && cityMinOfDay >= closeLocalMin))
+      ) {
+        minsUntilOpen = Math.max(minsUntilOpen, fridayMinutesUntilSundayReopen);
+      }
+      countdownLabel = `Açılışa ${formatShortDuration(minsUntilOpen)}`;
+    }
+
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const cityClockText = `${pad(cityParts.hour)}:${pad(cityParts.minute)}`;
+
+    return {
+      id: spec.id,
+      name: spec.name,
+      flag: spec.flag,
+      city: spec.city,
+      timeZone: spec.timeZone,
+      tzAbbr,
+      cityClockText,
+      localHoursText: `${formatMinuteOfDay(openUserMin)} – ${formatMinuteOfDay(closeUserMin)}`,
+      cityHoursText: `${pad(spec.openLocalHour)}:00 – ${pad(spec.closeLocalHour)}:00`,
+      pairsHint: spec.pairsHint,
+      isOpen,
+      progressPercent,
+      countdownLabel,
+      openUtcMin,
+      closeUtcMin,
+    };
+  });
+
+  const byId = Object.fromEntries(sessions.map((s) => [s.id, s])) as Record<
+    MarketSessionInfo['id'],
+    MarketSessionInfo
+  >;
+
+  const buildOverlap = (
+    id: SessionOverlapInfo['id'],
+    name: string,
+    shortName: string,
+    volumeNote: string,
+    a: MarketSessionInfo,
+    b: MarketSessionInfo
+  ): SessionOverlapInfo | null => {
+    const range = computeOverlapUtcRange(a.openUtcMin, a.closeUtcMin, b.openUtcMin, b.closeUtcMin);
+    if (!range) return null;
+    const startUser = modDay(range.startUtc + userOffsetMin);
+    const endUser = modDay(range.endUtc + userOffsetMin);
+    return {
+      id,
+      name,
+      shortName,
+      volumeNote,
+      localHoursText: `${formatMinuteOfDay(startUser)} – ${formatMinuteOfDay(endUser)}`,
+      isOpen: !weekend.isClosed && a.isOpen && b.isOpen,
+    };
+  };
+
+  const overlaps = [
+    buildOverlap(
+      'london-ny',
+      'Londra–New York Çakışması',
+      'Londra–NY',
+      'En yüksek likidite (%60–70 günlük hacim)',
+      byId.london,
+      byId.newyork
+    ),
+    buildOverlap(
+      'tokyo-london',
+      'Tokyo–Londra Çakışması',
+      'Tokyo–Londra',
+      'Avrupa açılış kırılımları',
+      byId.tokyo,
+      byId.london
+    ),
+    buildOverlap(
+      'sydney-tokyo',
+      'Sidney–Tokyo Çakışması',
+      'Sidney–Tokyo',
+      'Asya seansı aktif aralığı',
+      byId.sydney,
+      byId.tokyo
+    ),
+  ].filter((x): x is SessionOverlapInfo => Boolean(x));
+
+  const activeOverlap = overlaps.find((o) => o.isOpen) || null;
+
+  return {
+    isWeekendClosed: weekend.isClosed,
+    weekendReopenText:
+      weekend.isClosed && weekend.minutesToReopen !== null
+        ? `Forex açılışına ${formatShortDuration(weekend.minutesToReopen)}`
+        : null,
+    sessions,
+    overlaps,
+    activeOverlap,
+  };
 }
 
 export function formatCountdown(targetMs: number, nowMs: number): string {
