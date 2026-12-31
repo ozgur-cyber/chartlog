@@ -17,6 +17,11 @@ import {
   ClipboardPaste,
   ChevronDown,
   ChevronUp,
+  Camera,
+  Sparkles,
+  Loader2,
+  RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
@@ -30,6 +35,13 @@ import {
   parseQuickTradeText,
   parseTradingNumber,
 } from '@/lib/trading-import';
+import {
+  analyzeChartScreenshot,
+  formatAnalysisChips,
+  prepareChartImage,
+  type ChartVisionAnalysis,
+  type PreparedChartImage,
+} from '@/lib/chart-vision';
 import { Badge, Button, FieldLabel, Modal } from '@/components/ui/Primitives';
 import {
   MARKET_LABELS,
@@ -96,7 +108,17 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
 
   const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
   const [screenshotPath, setScreenshotPath] = useState<string | null>(null);
+  const [preparedImage, setPreparedImage] = useState<PreparedChartImage | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [analyzingImage, setAnalyzingImage] = useState(false);
+  const [autoReadPhoto, setAutoReadPhoto] = useState(true);
+  const [visionSummary, setVisionSummary] = useState<{
+    notes: string;
+    confidence: 'high' | 'medium' | 'low';
+    warnings: string[];
+    chips: string[];
+    platform: string;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quickPasteOpen, setQuickPasteOpen] = useState(false);
@@ -112,6 +134,9 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
       setQuickPasteOpen(false);
       setQuickPasteText('');
       setQuickMatched([]);
+      setPreparedImage(null);
+      setAnalyzingImage(false);
+      setVisionSummary(null);
       if (editingTrade) {
         setAccountId(editingTrade.accountId);
         setMarket(editingTrade.market);
@@ -293,23 +318,115 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
     else setList([...list, value]);
   };
 
+  const applyVisionAnalysis = (analysis: ChartVisionAnalysis) => {
+    if (analysis.symbol) setSymbol(analysis.symbol);
+    if (analysis.market) setMarket(analysis.market);
+    if (analysis.direction === 'long' || analysis.direction === 'short') {
+      setDirection(analysis.direction);
+    }
+    if (analysis.entryPrice !== null) setEntryPrice(String(analysis.entryPrice));
+    if (analysis.exitPrice !== null) {
+      setExitPrice(String(analysis.exitPrice));
+      setStatus('closed');
+    } else if (analysis.status === 'open') {
+      setStatus('open');
+      setExitPrice('');
+    }
+    if (analysis.stopLoss !== null) setStopLoss(String(analysis.stopLoss));
+    if (analysis.takeProfit !== null) setTakeProfit(String(analysis.takeProfit));
+    if (analysis.quantity !== null) setQuantity(String(analysis.quantity));
+    if (analysis.commission !== null) setCommission(String(analysis.commission));
+    if (analysis.netPnl !== null) {
+      setManualPnlOverride(true);
+      setCustomNetPnl(String(analysis.netPnl));
+    }
+
+    const chips = formatAnalysisChips(analysis);
+    const platformLabel =
+      analysis.platform === 'metatrader5'
+        ? 'MetaTrader 5'
+        : analysis.platform === 'tradingview'
+          ? 'TradingView'
+          : 'Grafik';
+
+    setVisionSummary({
+      notes: analysis.notes,
+      confidence: analysis.confidence,
+      warnings: analysis.warnings,
+      chips,
+      platform: platformLabel,
+    });
+
+    if (chips.length > 0) {
+      toast.success(
+        `${platformLabel} fotoğrafı okundu`,
+        `${chips.length} veri otomatik olarak dolduruldu.`
+      );
+    } else {
+      toast.warning(
+        'Net sayı tespit edilemedi',
+        'Görsel eklendi ancak giriş/çıkış sayıları okunamadı; manuel girebilirsiniz.'
+      );
+    }
+  };
+
+  const runVisionScan = async (prepared: PreparedChartImage) => {
+    setAnalyzingImage(true);
+    setVisionSummary(null);
+    try {
+      const analysis = await analyzeChartScreenshot(prepared, 'trade');
+      applyVisionAnalysis(analysis);
+    } catch (err) {
+      toast.warning(
+        'Otomatik okuma tamamlanamadı',
+        err instanceof Error ? err.message : 'Görsel eklendi; sayıları manuel girebilirsiniz.'
+      );
+    } finally {
+      setAnalyzingImage(false);
+    }
+  };
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !profile) return;
+    if (!file) return;
     setUploadingImage(true);
     setError(null);
+    setVisionSummary(null);
     try {
-      if (screenshotPath) {
-        await deleteTradeScreenshot(screenshotPath, isDemoMode);
+      const prepared = await prepareChartImage(file);
+      setPreparedImage(prepared);
+      // Show crisp local preview immediately
+      setScreenshotUrl(prepared.dataUrl);
+
+      const uploadPromise = (async () => {
+        if (!profile) return;
+        try {
+          if (screenshotPath) {
+            await deleteTradeScreenshot(screenshotPath, isDemoMode);
+          }
+          const res = await uploadTradeScreenshot(profile.uid, prepared.normalizedFile, isDemoMode);
+          setScreenshotUrl(res.url);
+          setScreenshotPath(res.path);
+        } catch (uploadErr) {
+          toast.warning(
+            'Görsel buluta kaydedilemedi',
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : 'Önizleme ve otomatik okuma devam ediyor.'
+          );
+        }
+      })();
+
+      const scanPromise = autoReadPhoto ? runVisionScan(prepared) : Promise.resolve();
+      await Promise.all([uploadPromise, scanPromise]);
+
+      if (!autoReadPhoto) {
+        toast.success('Grafik görseli eklendi');
       }
-      const res = await uploadTradeScreenshot(profile.uid, file, isDemoMode);
-      setScreenshotUrl(res.url);
-      setScreenshotPath(res.path);
-      toast.success('Grafik görseli yüklendi');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Görsel yüklenemedi.';
+      const msg = err instanceof Error ? err.message : 'Görsel işlenemedi.';
       setError(msg);
-      toast.error('Yükleme hatası', msg);
+      toast.error('Görsel hatası', msg);
     } finally {
       setUploadingImage(false);
       e.target.value = '';
@@ -322,6 +439,8 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
     }
     setScreenshotUrl(null);
     setScreenshotPath(null);
+    setPreparedImage(null);
+    setVisionSummary(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -423,6 +542,179 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
             {error}
           </div>
         )}
+
+        {/* Prominent Chart Photo Upload + AI Vision Auto-Read */}
+        <div className="rounded-xl border border-sky-500/30 bg-sky-500/[0.06] p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="h-7 w-7 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+                <Camera className="h-4 w-4 text-sky-400" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <span>Grafik Fotoğrafı Ekle &amp; Otomatik Oku</span>
+                  <span className="inline-flex items-center gap-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.5 text-[9px] font-bold text-sky-400">
+                    <Sparkles className="h-2.5 w-2.5" />
+                    AI
+                  </span>
+                </p>
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  TradingView veya MetaTrader 5 ekran görüntüsü ekle — giriş, çıkış, SL, TP ve lot otomatik dolsun
+                </p>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[var(--text-secondary)] cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={autoReadPhoto}
+                onChange={(e) => setAutoReadPhoto(e.target.checked)}
+                className="rounded accent-sky-500"
+              />
+              <span>Sayıları otomatik oku</span>
+            </label>
+          </div>
+
+          {screenshotUrl ? (
+            <div className="space-y-2.5">
+              <div className="relative rounded-xl border border-[var(--border-subtle)] bg-black/30 overflow-hidden">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={screenshotUrl}
+                  alt="İşlem grafiği önizleme"
+                  className="w-full max-h-56 object-contain"
+                />
+                {(analyzingImage || uploadingImage) && (
+                  <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 p-4 text-center">
+                    <Loader2 className="h-6 w-6 text-sky-400 animate-spin" />
+                    <p className="text-xs font-bold text-white">
+                      {analyzingImage
+                        ? 'Grafik fotoğrafından sayılar okunuyor...'
+                        : 'Grafik fotoğrafı yükleniyor...'}
+                    </p>
+                    <p className="text-[10px] text-slate-300">
+                      Sembol, yön, giriş, çıkış, SL, TP ve lot tespit ediliyor
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {visionSummary && (
+                <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] p-2.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-semibold text-emerald-400 inline-flex items-center gap-1">
+                      <Sparkles className="h-3 w-3" />
+                      {visionSummary.platform} Otomatik Okundu
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded px-1.5 py-0.5 text-[9px] font-bold',
+                        visionSummary.confidence === 'high'
+                          ? 'bg-emerald-500/15 text-emerald-400'
+                          : visionSummary.confidence === 'medium'
+                            ? 'bg-amber-500/15 text-amber-400'
+                            : 'bg-rose-500/15 text-rose-400'
+                      )}
+                    >
+                      {visionSummary.confidence === 'high'
+                        ? 'Yüksek Doğruluk'
+                        : visionSummary.confidence === 'medium'
+                          ? 'Orta Doğruluk — Kontrol Et'
+                          : 'Düşük Netlik — Kontrol Et'}
+                    </span>
+                  </div>
+                  {visionSummary.notes && (
+                    <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                      {visionSummary.notes}
+                    </p>
+                  )}
+                  {visionSummary.chips.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {visionSummary.chips.map((c) => (
+                        <span
+                          key={c}
+                          className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-num font-semibold text-emerald-300"
+                        >
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {visionSummary.warnings.length > 0 && (
+                    <div className="space-y-1 pt-1">
+                      {visionSummary.warnings.map((w) => (
+                        <p
+                          key={w}
+                          className="text-[10px] text-amber-400 flex items-start gap-1"
+                        >
+                          <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
+                          <span>{w}</span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                  <ImageIcon className="h-3.5 w-3.5 text-emerald-500" />
+                  Grafik eklendi
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {preparedImage && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      disabled={analyzingImage}
+                      onClick={() => void runVisionScan(preparedImage)}
+                    >
+                      <RefreshCw className={cn('h-3 w-3', analyzingImage && 'animate-spin')} />
+                      <span>Fotoğraftan Tekrar Oku</span>
+                    </Button>
+                  )}
+                  <label className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-sky-400 hover:text-sky-300 cursor-pointer">
+                    <Upload className="h-3 w-3" />
+                    <span>Değiştir</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageUpload}
+                      disabled={uploadingImage || analyzingImage}
+                      className="hidden"
+                    />
+                  </label>
+                  <Button type="button" variant="danger" size="xs" onClick={handleRemoveImage}>
+                    <Trash2 className="h-3 w-3" />
+                    <span>Sil</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <label className="flex flex-col sm:flex-row items-center justify-center gap-2.5 rounded-xl border border-dashed border-sky-500/40 bg-[var(--bg-surface)]/70 hover:bg-[var(--bg-hover)]/70 py-4 px-4 cursor-pointer transition-colors">
+              <div className="flex items-center gap-2 text-sky-400 font-semibold text-xs">
+                <Upload className="h-4 w-4" />
+                <span>
+                  {uploadingImage || analyzingImage
+                    ? 'Grafik hazırlanıyor...'
+                    : 'Grafik Fotoğrafı Seç (Galeri / Ekran Görüntüsü)'}
+                </span>
+              </div>
+              <span className="text-[10px] text-[var(--text-muted)]">
+                iPhone HEIC, PNG, JPG, WEBP destekli
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleImageUpload}
+                disabled={uploadingImage || analyzingImage}
+                className="hidden"
+              />
+            </label>
+          )}
+        </div>
 
         {/* TradingView / MetaTrader 5 Quick Import */}
         <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] overflow-hidden">
@@ -1128,65 +1420,12 @@ export function TradeFormModal({ open, onClose, editingTrade }: TradeFormModalPr
           </div>
         </div>
 
-        {/* Screenshot Upload */}
-        <div>
-          <FieldLabel hint="PNG, JPG, WEBP · Maks. 10 MB">Grafik Ekran Görüntüsü</FieldLabel>
-          {screenshotUrl ? (
-            <div className="relative rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-2.5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={screenshotUrl}
-                alt="İşlem grafiği önizleme"
-                className="w-full max-h-60 object-contain rounded-lg bg-black/30"
-              />
-              <div className="flex items-center justify-between mt-2.5">
-                <span className="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1.5">
-                  <ImageIcon className="h-3.5 w-3.5 text-emerald-500" />
-                  Grafik eklendi
-                </span>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-sky-400 hover:text-sky-300 cursor-pointer font-medium">
-                    Değiştir
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      onChange={handleImageUpload}
-                      className="hidden"
-                    />
-                  </label>
-                  <Button type="button" variant="danger" size="xs" onClick={handleRemoveImage}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Sil
-                  </Button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface-alt)]/60 hover:bg-[var(--bg-hover)]/60 py-6 px-4 cursor-pointer transition-colors">
-              <Upload className="h-5 w-5 text-[var(--text-muted)] mb-2" />
-              <span className="text-xs font-medium text-[var(--text-primary)]">
-                {uploadingImage ? 'Görsel yükleniyor...' : 'Grafik ekran görüntüsü yüklemek için tıklayın'}
-              </span>
-              <span className="text-[11px] text-[var(--text-muted)] mt-1">
-                TradingView veya borsa grafik görsellerinizi Supabase Storage üzerine güvenle saklayın
-              </span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                onChange={handleImageUpload}
-                disabled={uploadingImage}
-                className="hidden"
-              />
-            </label>
-          )}
-        </div>
-
         {/* Submit Footer */}
         <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
           <Button type="button" variant="ghost" onClick={onClose}>
             İptal
           </Button>
-          <Button type="submit" loading={saving || uploadingImage}>
+          <Button type="submit" loading={saving || uploadingImage || analyzingImage}>
             {editingTrade ? 'Değişiklikleri Kaydet' : 'İşlemi Kaydet'}
           </Button>
         </div>

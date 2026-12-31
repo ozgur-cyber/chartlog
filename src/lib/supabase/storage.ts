@@ -1,15 +1,15 @@
 import { supabase, SUPABASE_SCREENSHOT_BUCKET } from './client';
+import { isSupportedImageFile, prepareChartImage } from '@/lib/chart-vision';
 
-const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
-const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB pre-compression
 const DEFAULT_SIGNED_URL_TTL = 3600; // 1 hour
 
 export function validateScreenshotFile(file: File): string | null {
-  if (!ALLOWED_TYPES.includes(file.type)) {
-    return 'Yalnızca PNG, JPG, WEBP veya GIF formatında görsel yükleyebilirsiniz.';
+  if (!isSupportedImageFile(file)) {
+    return 'Yalnızca fotoğraf dosyaları (PNG, JPG, WEBP, GIF, HEIC) yükleyebilirsiniz.';
   }
   if (file.size > MAX_SIZE_BYTES) {
-    return 'Görsel boyutu en fazla 10 MB olabilir.';
+    return 'Görsel boyutu en fazla 20 MB olabilir.';
   }
   return null;
 }
@@ -60,27 +60,24 @@ export async function uploadTradeScreenshot(
   const validationError = validateScreenshotFile(file);
   if (validationError) throw new Error(validationError);
 
+  const prepared = await prepareChartImage(file);
+  const uploadFile = prepared.normalizedFile;
+
   if (isDemoMode || !supabase) {
-    const url = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Görsel okunamadı.'));
-      reader.readAsDataURL(file);
-    });
-    return { url, path: `demo/${Date.now()}-${file.name}` };
+    return { url: prepared.dataUrl, path: `demo/${Date.now()}-${uploadFile.name}` };
   }
 
   const sanitizedName =
-    file.name
+    uploadFile.name
       .replace(/[^a-zA-Z0-9._-]/g, '_')
       .replace(/\.{2,}/g, '.')
-      .slice(0, 120) || 'screenshot';
+      .slice(0, 120) || 'screenshot.jpg';
   const path = `users/${uid}/trades/${Date.now()}-${sanitizedName}`;
 
   const { error: uploadError } = await supabase.storage
     .from(SUPABASE_SCREENSHOT_BUCKET)
-    .upload(path, file, {
-      contentType: file.type === 'image/jpg' ? 'image/jpeg' : file.type,
+    .upload(path, uploadFile, {
+      contentType: prepared.mimeType,
       upsert: false,
     });
 

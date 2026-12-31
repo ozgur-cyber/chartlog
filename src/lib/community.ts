@@ -35,6 +35,7 @@ export interface CommunityPost {
   title: string;
   body: string;
   chartUrl: string | null;
+  imageUrl?: string | null;
   likesCount: number;
   likedByMe: boolean;
   comments: CommunityComment[];
@@ -59,6 +60,7 @@ export interface CreateCommunityPostInput {
   title: string;
   body: string;
   chartUrl?: string;
+  imageUrl?: string;
 }
 
 export const COMMUNITY_ENDPOINT =
@@ -285,10 +287,12 @@ export async function editCommunityPost(
     title: string;
     body: string;
     entryPrice?: number | null;
+    exitPrice?: number | null;
     stopLoss?: number | null;
     takeProfit?: number | null;
     resultText?: string;
     chartUrl?: string;
+    imageUrl?: string;
   }
 ): Promise<CommunityPost> {
   const headers = await getAuthHeaders();

@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  AlertTriangle,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -12,6 +14,9 @@ import {
   ExternalLink,
   Filter,
   Heart,
+  Image as ImageIcon,
+  Loader2,
+  Maximize2,
   MessageCircle,
   Minus,
   Pencil,
@@ -25,6 +30,7 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  Upload,
   Users,
   X,
   Zap,
@@ -60,6 +66,14 @@ import {
   parseQuickTradeText,
   parseTradingNumber,
 } from '@/lib/trading-import';
+import {
+  analyzeChartScreenshot,
+  formatAnalysisChips,
+  prepareChartImage,
+  uploadCommunityChartImage,
+  type ChartVisionAnalysis,
+  type PreparedChartImage,
+} from '@/lib/chart-vision';
 import { Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
 import { MARKET_LABELS, type MarketType, type Trade } from '@/types';
 
@@ -112,6 +126,21 @@ export default function CommunityPage() {
   const [quickPasteOpen, setQuickPasteOpen] = useState(false);
   const [quickPasteText, setQuickPasteText] = useState('');
   const [quickMatched, setQuickMatched] = useState<string[]>([]);
+  const [composerImagePreview, setComposerImagePreview] = useState<string | null>(null);
+  const [composerPreparedImage, setComposerPreparedImage] = useState<PreparedChartImage | null>(null);
+  const [composerUploadedImageUrl, setComposerUploadedImageUrl] = useState<string | null>(null);
+  const [autoReadPhoto, setAutoReadPhoto] = useState(true);
+  const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
+  const [visionSummary, setVisionSummary] = useState<{
+    notes: string;
+    confidence: 'high' | 'medium' | 'low';
+    warnings: string[];
+    chips: string[];
+    platform: string;
+  } | null>(null);
+
+  // Fullscreen chart image lightbox
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
 
   // Comments UI state
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
@@ -127,10 +156,13 @@ export default function CommunityPage() {
   const [editTitle, setEditTitle] = useState('');
   const [editBody, setEditBody] = useState('');
   const [editEntry, setEditEntry] = useState('');
+  const [editExit, setEditExit] = useState('');
   const [editSl, setEditSl] = useState('');
   const [editTp, setEditTp] = useState('');
   const [editResult, setEditResult] = useState('');
   const [editChartUrl, setEditChartUrl] = useState('');
+  const [editImageUrl, setEditImageUrl] = useState<string | null>(null);
+  const [editPreparedImage, setEditPreparedImage] = useState<PreparedChartImage | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const loadFeed = useCallback(async (isManual = false) => {
@@ -315,6 +347,120 @@ export default function CommunityPage() {
     }
   };
 
+  const applyCommunityVision = (analysis: ChartVisionAnalysis) => {
+    if (analysis.symbol) setSymbol(analysis.symbol);
+    if (analysis.market) setMarket(analysis.market);
+    if (analysis.direction) setDirection(analysis.direction);
+    if (analysis.timeframe) setTimeframe(analysis.timeframe);
+    if (analysis.entryPrice !== null) setEntryPrice(String(analysis.entryPrice));
+    if (analysis.exitPrice !== null) setExitPrice(String(analysis.exitPrice));
+    if (analysis.stopLoss !== null) setStopLoss(String(analysis.stopLoss));
+    if (analysis.takeProfit !== null) setTakeProfit(String(analysis.takeProfit));
+
+    if (analysis.exitPrice !== null || analysis.netPnl !== null) {
+      setPostType('trade');
+      if (analysis.netPnl !== null && !hideUsdAmount) {
+        setResultText(formatUSD(analysis.netPnl, { showSign: true }));
+      }
+    } else if (
+      analysis.entryPrice !== null ||
+      analysis.stopLoss !== null ||
+      analysis.takeProfit !== null
+    ) {
+      if (postType === 'bias') setPostType('setup');
+    }
+
+    if (!title.trim() && analysis.symbol) {
+      const dirText =
+        analysis.direction === 'short'
+          ? 'Short'
+          : analysis.direction === 'long'
+            ? 'Long'
+            : 'Analiz';
+      const tfPart = analysis.timeframe ? ` ${analysis.timeframe}` : '';
+      setTitle(
+        analysis.exitPrice !== null
+          ? `${analysis.symbol}${tfPart} ${dirText} İşlemi`
+          : `${analysis.symbol}${tfPart} ${dirText} Kurulumu`
+      );
+    }
+
+    const chips = formatAnalysisChips(analysis);
+    const platformLabel =
+      analysis.platform === 'metatrader5'
+        ? 'MetaTrader 5'
+        : analysis.platform === 'tradingview'
+          ? 'TradingView'
+          : 'Grafik';
+
+    setVisionSummary({
+      notes: analysis.notes,
+      confidence: analysis.confidence,
+      warnings: analysis.warnings,
+      chips,
+      platform: platformLabel,
+    });
+
+    if (chips.length > 0) {
+      toast.success(
+        `${platformLabel} fotoğrafı okundu`,
+        `${chips.length} veri otomatik dolduruldu.`
+      );
+    } else {
+      toast.warning(
+        'Net sayı tespit edilemedi',
+        'Grafik fotoğrafı eklendi; sayıları manuel girebilirsiniz.'
+      );
+    }
+  };
+
+  const runCommunityVisionScan = async (prepared: PreparedChartImage) => {
+    setAnalyzingPhoto(true);
+    setVisionSummary(null);
+    try {
+      const analysis = await analyzeChartScreenshot(prepared, 'community');
+      applyCommunityVision(analysis);
+    } catch (err) {
+      toast.warning(
+        'Otomatik okuma tamamlanamadı',
+        err instanceof Error ? err.message : 'Grafik fotoğrafı eklendi; sayıları manuel girebilirsiniz.'
+      );
+    } finally {
+      setAnalyzingPhoto(false);
+    }
+  };
+
+  const handleComposerPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setVisionSummary(null);
+    try {
+      const prepared = await prepareChartImage(file);
+      setComposerPreparedImage(prepared);
+      setComposerImagePreview(prepared.dataUrl);
+      setComposerUploadedImageUrl(null);
+      if (autoReadPhoto) {
+        await runCommunityVisionScan(prepared);
+      } else {
+        toast.success('Grafik fotoğrafı eklendi');
+      }
+    } catch (err) {
+      toast.error(
+        'Fotoğraf okunamadı',
+        err instanceof Error ? err.message : 'Lütfen geçerli bir görsel seçin.'
+      );
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveComposerPhoto = () => {
+    setComposerImagePreview(null);
+    setComposerPreparedImage(null);
+    setComposerUploadedImageUrl(null);
+    setVisionSummary(null);
+  };
+
   const handlePrefillFromTrade = (tradeId: string) => {
     const t = trades.find((item) => item.id === tradeId);
     if (!t) return;
@@ -350,6 +496,10 @@ export default function CommunityPage() {
     setQuickPasteOpen(false);
     setQuickPasteText('');
     setQuickMatched([]);
+    setComposerImagePreview(null);
+    setComposerPreparedImage(null);
+    setComposerUploadedImageUrl(null);
+    setVisionSummary(null);
   };
 
   const handleCreatePost = async (e: React.FormEvent) => {
@@ -375,6 +525,13 @@ export default function CommunityPage() {
 
     setSubmitting(true);
     try {
+      let uploadedImgUrl = composerUploadedImageUrl || undefined;
+      if (composerPreparedImage && !uploadedImgUrl) {
+        const up = await uploadCommunityChartImage(composerPreparedImage);
+        uploadedImgUrl = up.imageUrl;
+        setComposerUploadedImageUrl(up.imageUrl);
+      }
+
       const created = await createCommunityPost({
         type: postType,
         symbol: cleanSym,
@@ -391,6 +548,7 @@ export default function CommunityPage() {
         title: title.trim(),
         body: body.trim(),
         chartUrl: chartUrl.trim() || undefined,
+        imageUrl: uploadedImgUrl,
       });
 
       setPosts((prev) => [created, ...prev]);
@@ -518,10 +676,28 @@ export default function CommunityPage() {
     setEditTitle(post.title);
     setEditBody(post.body || '');
     setEditEntry(post.entryPrice ? String(post.entryPrice) : '');
+    setEditExit(post.exitPrice ? String(post.exitPrice) : '');
     setEditSl(post.stopLoss ? String(post.stopLoss) : '');
     setEditTp(post.takeProfit ? String(post.takeProfit) : '');
     setEditResult(post.resultText || '');
     setEditChartUrl(post.chartUrl || '');
+    setEditImageUrl(post.imageUrl || null);
+    setEditPreparedImage(null);
+  };
+
+  const handleEditPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const prepared = await prepareChartImage(file);
+      setEditPreparedImage(prepared);
+      setEditImageUrl(prepared.dataUrl);
+      toast.success('Yeni grafik fotoğrafı seçildi');
+    } catch (err) {
+      toast.error('Fotoğraf okunamadı', err instanceof Error ? err.message : 'Geçersiz görsel.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleSavePostEdit = async (e: React.FormEvent) => {
@@ -532,22 +708,32 @@ export default function CommunityPage() {
       return;
     }
     const parsedEditEn = editEntry.trim() ? parseTradingNumber(editEntry) : null;
+    const parsedEditEx = editExit.trim() ? parseTradingNumber(editExit) : null;
     const parsedEditSl = editSl.trim() ? parseTradingNumber(editSl) : null;
     const parsedEditTp = editTp.trim() ? parseTradingNumber(editTp) : null;
 
     setSavingEdit(true);
     try {
+      let nextImgUrl = editImageUrl || '';
+      if (editPreparedImage) {
+        const up = await uploadCommunityChartImage(editPreparedImage);
+        nextImgUrl = up.imageUrl;
+      }
+
       const updated = await editCommunityPost(editingPost.id, {
         title: editTitle.trim(),
         body: editBody.trim(),
         entryPrice: parsedEditEn && parsedEditEn > 0 ? parsedEditEn : null,
+        exitPrice: parsedEditEx && parsedEditEx > 0 ? parsedEditEx : null,
         stopLoss: parsedEditSl && parsedEditSl > 0 ? parsedEditSl : null,
         takeProfit: parsedEditTp && parsedEditTp > 0 ? parsedEditTp : null,
         resultText: editResult.trim(),
         chartUrl: editChartUrl.trim(),
+        imageUrl: nextImgUrl,
       });
       setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       setEditingPost(null);
+      setEditPreparedImage(null);
       toast.success('Paylaşım düzenlendi');
     } catch (err) {
       toast.error('Düzenlenemedi', err instanceof Error ? err.message : 'Hata oluştu.');
@@ -913,6 +1099,32 @@ export default function CommunityPage() {
                   )}
                 </div>
 
+                {/* Attached Chart Screenshot (Tap to Zoom) */}
+                {post.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxImage({
+                        url: post.imageUrl!,
+                        title: `${post.symbol} · ${post.title}`,
+                      })
+                    }
+                    className="group relative block w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-black/30 cursor-pointer text-left"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={post.imageUrl}
+                      alt={`${post.symbol} grafik ekran görüntüsü`}
+                      loading="lazy"
+                      className="w-full max-h-72 object-contain"
+                    />
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/15 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-xs group-hover:bg-slate-900">
+                      <Maximize2 className="h-3 w-3" />
+                      <span>Büyüt</span>
+                    </span>
+                  </button>
+                )}
+
                 {/* Price Levels Grid (For Pending Setups & Trades) */}
                 {(post.entryPrice || post.exitPrice || post.stopLoss || post.takeProfit || post.resultText) && (
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)]/70 p-3 space-y-2">
@@ -1249,6 +1461,177 @@ export default function CommunityPage() {
                     <p className="text-[10px] text-[var(--text-muted)] mt-0.5">{opt.sub}</p>
                   </button>
                 ))}
+              </div>
+
+              {/* Prominent Chart Photo Upload + AI Vision Auto-Read */}
+              <div className="rounded-xl border border-sky-500/30 bg-sky-500/[0.06] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="h-6 w-6 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+                      <Camera className="h-3.5 w-3.5 text-sky-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1">
+                        <span>Grafik Fotoğrafı Ekle &amp; Otomatik Oku</span>
+                        <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/15 border border-sky-500/30 px-1 py-0.5 text-[9px] font-bold text-sky-400">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          AI
+                        </span>
+                      </p>
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        TradingView / MT5 ekran görüntüsü ekle — giriş, çıkış, SL ve TP otomatik okunsun
+                      </p>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1 text-[10px] text-[var(--text-secondary)] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={autoReadPhoto}
+                      onChange={(e) => setAutoReadPhoto(e.target.checked)}
+                      className="rounded accent-sky-500"
+                    />
+                    <span>Otomatik oku</span>
+                  </label>
+                </div>
+
+                {composerImagePreview ? (
+                  <div className="space-y-2">
+                    <div className="relative rounded-xl border border-[var(--border-subtle)] bg-black/30 overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={composerImagePreview}
+                        alt="Paylaşım grafiği önizleme"
+                        className="w-full max-h-48 object-contain"
+                      />
+                      {analyzingPhoto && (
+                        <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 p-3 text-center">
+                          <Loader2 className="h-5 w-5 text-sky-400 animate-spin" />
+                          <p className="text-xs font-bold text-white">
+                            Grafikten sayılar okunuyor...
+                          </p>
+                          <p className="text-[10px] text-slate-300">
+                            Sembol, yön, giriş, çıkış, SL ve TP tespit ediliyor
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {visionSummary && (
+                      <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] p-2 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="text-[10px] font-semibold text-emerald-400 inline-flex items-center gap-1">
+                            <Sparkles className="h-3 w-3" />
+                            {visionSummary.platform} Otomatik Okundu
+                          </span>
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 text-[9px] font-bold',
+                              visionSummary.confidence === 'high'
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : visionSummary.confidence === 'medium'
+                                  ? 'bg-amber-500/15 text-amber-400'
+                                  : 'bg-rose-500/15 text-rose-400'
+                            )}
+                          >
+                            {visionSummary.confidence === 'high'
+                              ? 'Yüksek Doğruluk'
+                              : visionSummary.confidence === 'medium'
+                                ? 'Orta Doğruluk — Kontrol Et'
+                                : 'Düşük Netlik — Kontrol Et'}
+                          </span>
+                        </div>
+                        {visionSummary.notes && (
+                          <p className="text-[10px] text-[var(--text-secondary)] leading-snug">
+                            {visionSummary.notes}
+                          </p>
+                        )}
+                        {visionSummary.chips.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {visionSummary.chips.map((c) => (
+                              <span
+                                key={c}
+                                className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-num font-semibold text-emerald-300"
+                              >
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {visionSummary.warnings.length > 0 && (
+                          <div className="space-y-0.5 pt-0.5">
+                            {visionSummary.warnings.map((w) => (
+                              <p
+                                key={w}
+                                className="text-[10px] text-amber-400 flex items-start gap-1"
+                              >
+                                <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
+                                <span>{w}</span>
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] text-[var(--text-muted)] inline-flex items-center gap-1">
+                        <ImageIcon className="h-3 w-3 text-emerald-500" />
+                        Fotoğraf paylaşıma eklenecek
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {composerPreparedImage && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="xs"
+                            disabled={analyzingPhoto}
+                            onClick={() => void runCommunityVisionScan(composerPreparedImage)}
+                          >
+                            <RefreshCw className={cn('h-3 w-3', analyzingPhoto && 'animate-spin')} />
+                            <span>Tekrar Oku</span>
+                          </Button>
+                        )}
+                        <label className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] font-medium text-sky-400 hover:text-sky-300 cursor-pointer">
+                          <Upload className="h-3 w-3" />
+                          <span>Değiştir</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleComposerPhotoSelect}
+                            disabled={analyzingPhoto}
+                            className="hidden"
+                          />
+                        </label>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="xs"
+                          onClick={handleRemoveComposerPhoto}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>Sil</span>
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex flex-col sm:flex-row items-center justify-center gap-2 rounded-xl border border-dashed border-sky-500/40 bg-[var(--bg-surface)]/70 hover:bg-[var(--bg-hover)]/70 py-3.5 px-3 cursor-pointer transition-colors">
+                    <div className="flex items-center gap-1.5 text-sky-400 font-semibold text-xs">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Grafik Fotoğrafı Seç (Galeri / Ekran Görüntüsü)</span>
+                    </div>
+                    <span className="text-[10px] text-[var(--text-muted)]">
+                      HEIC, PNG, JPG, WEBP
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleComposerPhotoSelect}
+                      disabled={analyzingPhoto}
+                      className="hidden"
+                    />
+                  </label>
+                )}
               </div>
 
               {/* TradingView / MetaTrader 5 Quick Import */}
@@ -1621,7 +2004,12 @@ export default function CommunityPage() {
                 <Button type="button" variant="secondary" size="sm" onClick={() => setComposerOpen(false)}>
                   Vazgeç
                 </Button>
-                <Button type="submit" size="sm" loading={submitting} disabled={isDemoMode}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  loading={submitting || analyzingPhoto}
+                  disabled={isDemoMode}
+                >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>Toplulukta Yayınla</span>
                 </Button>
@@ -1686,7 +2074,12 @@ export default function CommunityPage() {
               </div>
 
               {editingPost.type !== 'bias' && (
-                <div className="grid grid-cols-3 gap-2">
+                <div
+                  className={cn(
+                    'grid gap-2',
+                    editingPost.type === 'trade' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+                  )}
+                >
                   <div>
                     <label className="text-[10px] text-[var(--text-muted)] block mb-1">
                       {editingPost.type === 'setup' ? 'Hedef Giriş' : 'Giriş'}
@@ -1700,6 +2093,19 @@ export default function CommunityPage() {
                       className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
                     />
                   </div>
+                  {editingPost.type === 'trade' && (
+                    <div>
+                      <label className="text-[10px] text-sky-400 block mb-1">Çıkış</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={editExit}
+                        onChange={(e) => setEditExit(e.target.value)}
+                        className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="text-[10px] text-rose-400 block mb-1">Stop Loss</label>
                     <input
@@ -1740,6 +2146,55 @@ export default function CommunityPage() {
                 </div>
               )}
 
+              {/* Edit Chart Screenshot */}
+              <div>
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  Grafik Fotoğrafı (Opsiyonel)
+                </label>
+                {editImageUrl ? (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-2 space-y-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={editImageUrl}
+                      alt="Grafik fotoğrafı"
+                      className="w-full max-h-40 object-contain rounded-lg bg-black/30"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <label className="text-[11px] text-sky-400 hover:text-sky-300 font-medium cursor-pointer">
+                        Değiştir
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleEditPhotoSelect}
+                          className="hidden"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditImageUrl(null);
+                          setEditPreparedImage(null);
+                        }}
+                        className="text-[11px] text-rose-400 hover:text-rose-300 font-medium cursor-pointer"
+                      >
+                        Kaldır
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface-alt)]/60 hover:bg-[var(--bg-hover)]/60 py-2.5 px-3 text-xs font-medium text-sky-400 cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Grafik Fotoğrafı Ekle</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleEditPhotoSelect}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
+
               <div>
                 <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
                   TradingView Grafik Linki (Opsiyonel)
@@ -1764,6 +2219,35 @@ export default function CommunityPage() {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* Fullscreen Chart Image Lightbox */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-xs flex flex-col items-center justify-center p-3 sm:p-6"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div className="w-full max-w-4xl flex items-center justify-between gap-3 mb-3">
+            <p className="text-xs sm:text-sm font-bold text-white truncate">
+              {lightboxImage.title}
+            </p>
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              className="h-8 w-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="Kapat"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxImage.url}
+            alt={lightboxImage.title}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[82vh] object-contain rounded-xl border border-white/15 shadow-2xl"
+          />
         </div>
       )}
     </div>
