@@ -30,6 +30,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { NewsAlertMonitor } from '@/components/alerts/NewsAlertMonitor';
 import { cn, formatUSD } from '@/lib/format';
 
 const NAV_ITEMS = [
@@ -223,6 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <NewsAlertMonitor />
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] sticky top-0 h-screen">
         {sidebarContent}

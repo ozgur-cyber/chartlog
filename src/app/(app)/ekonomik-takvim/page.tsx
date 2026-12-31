@@ -3,7 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
+  BellRing,
   CalendarClock,
+  CalendarPlus,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -13,8 +17,11 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { Button, Skeleton } from '@/components/ui/Primitives';
+import { useToast } from '@/context/ToastContext';
 import {
   CURRENCIES,
   CURRENCY_MAP,
@@ -25,6 +32,18 @@ import {
   type EconomicCalendarResponse,
   type EconomicImpact,
 } from '@/lib/economic-calendar';
+import {
+  DEFAULT_NEWS_ALERT_SETTINGS,
+  downloadCalendarIcs,
+  ensureServiceWorker,
+  getNotificationSupport,
+  loadNewsAlertSettings,
+  playAlertChime,
+  saveNewsAlertSettings,
+  sendBrowserNotification,
+  type AlertLeadMinutes,
+  type NewsAlertSettings,
+} from '@/lib/news-alerts';
 import { cn } from '@/lib/format';
 
 const SUPABASE_URL =
@@ -123,6 +142,7 @@ function getActualColorClass(ev: EconomicCalendarEvent): string {
 }
 
 export default function EconomicCalendarPage() {
+  const toast = useToast();
   const [events, setEvents] = useState<EconomicCalendarEvent[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -141,6 +161,92 @@ export default function EconomicCalendarPage() {
   const [selectedDay, setSelectedDay] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // News Alert Settings
+  const [alertSettings, setAlertSettings] = useState<NewsAlertSettings>(DEFAULT_NEWS_ALERT_SETTINGS);
+  const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'unsupported'>('default');
+  const [isIosSafariBrowser, setIsIosSafariBrowser] = useState(false);
+  const [testingAlert, setTestingAlert] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setAlertSettings(loadNewsAlertSettings());
+      const sup = getNotificationSupport();
+      setNotifyPermission(sup.permission);
+      setIsIosSafariBrowser(sup.isIosSafariBrowser);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateAlertSettings = useCallback((patch: Partial<NewsAlertSettings>) => {
+    setAlertSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveNewsAlertSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleAlerts = async () => {
+    const nextEnabled = !alertSettings.enabled;
+    if (nextEnabled) {
+      let perm: NotificationPermission | 'unsupported' = getNotificationSupport().permission;
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'default') {
+          try {
+            perm = await Notification.requestPermission();
+          } catch {
+            perm = Notification.permission;
+          }
+        } else {
+          perm = Notification.permission;
+        }
+        setNotifyPermission(perm);
+        if (perm === 'granted') {
+          await ensureServiceWorker();
+        }
+      }
+      updateAlertSettings({ enabled: true, browserNotifyEnabled: perm === 'granted' });
+      if (alertSettings.soundEnabled) playAlertChime();
+      toast.success(
+        'Canlı haber alarmları açıldı',
+        `Seçili haberlerden ${alertSettings.leadMinutes} dk önce sesli ve görsel uyarı alacaksın.`
+      );
+    } else {
+      updateAlertSettings({ enabled: false });
+      toast.info('Canlı haber alarmları kapatıldı');
+    }
+  };
+
+  const handleTestAlert = async () => {
+    setTestingAlert(true);
+    try {
+      let perm: NotificationPermission | 'unsupported' = getNotificationSupport().permission;
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+        try {
+          perm = await Notification.requestPermission();
+          setNotifyPermission(perm);
+        } catch {
+          // ignore
+        }
+      }
+      if (alertSettings.soundEnabled) playAlertChime();
+      const title = `🔴 ${alertSettings.leadMinutes} dk sonra: Tarım Dışı İstihdam (NFP)`;
+      const body = '🇺🇸 USD · Beklenti: 70K · Önceki: -6K · Test bildirimi başarılı!';
+      const sentNative = perm === 'granted' ? await sendBrowserNotification(title, body, `test-${Date.now()}`) : false;
+      toast.success(
+        title,
+        sentNative
+          ? 'Sistem bildirimi + sesli uyarı başarıyla tetiklendi!'
+          : 'Uygulama içi uyarı + sesli zil çalıştı! Kilit ekranı alarmı için iPhone Takvimine Ekle butonunu kullanabilirsin.'
+      );
+    } finally {
+      setTestingAlert(false);
+    }
+  };
 
   // Live clock for countdown & market sessions
   const [now, setNow] = useState<Date>(() => new Date());
@@ -549,6 +655,191 @@ export default function EconomicCalendarPage() {
         </div>
       </div>
 
+      {/* News Alerts & iPhone Calendar Alarm Center */}
+      <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5 border border-emerald-500/20">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <div
+              className={cn(
+                'h-9 w-9 rounded-xl border flex items-center justify-center shrink-0',
+                alertSettings.enabled
+                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-500'
+                  : 'bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+              )}
+            >
+              {alertSettings.enabled ? (
+                <BellRing className="h-4.5 w-4.5" />
+              ) : (
+                <Bell className="h-4.5 w-4.5" />
+              )}
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                  Haber Öncesi Bildirim &amp; iPhone Alarmı
+                </h2>
+                {alertSettings.enabled ? (
+                  <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
+                    Aktif · {alertSettings.leadMinutes} dk önce
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                    Kapalı
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                Kritik haberler gelmeden önce seçtiğin sürede sesli/görsel uyarı al veya tüm kritik
+                haberleri tek dokunuşla iPhone Takvim kilit ekranı alarmı olarak ekle.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+            <Button
+              size="sm"
+              variant={alertSettings.enabled ? 'secondary' : 'primary'}
+              onClick={handleToggleAlerts}
+            >
+              {alertSettings.enabled ? (
+                <>
+                  <BellOff className="h-3.5 w-3.5" />
+                  <span>Alarmı Kapat</span>
+                </>
+              ) : (
+                <>
+                  <BellRing className="h-3.5 w-3.5" />
+                  <span>Canlı Alarmı Aç</span>
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+
+        {/* Settings Row */}
+        <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[var(--border-subtle)]">
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-[var(--text-muted)] mr-1">Önceden uyar:</span>
+            {([5, 15, 30, 60] as AlertLeadMinutes[]).map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                onClick={() => updateAlertSettings({ leadMinutes: mins })}
+                className={cn(
+                  'rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer font-num',
+                  alertSettings.leadMinutes === mins
+                    ? 'bg-emerald-500 text-slate-950 border-emerald-500'
+                    : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                {mins} dk
+              </button>
+            ))}
+          </div>
+
+          <span className="hidden sm:inline text-[var(--border-subtle)] mx-0.5">|</span>
+
+          <button
+            type="button"
+            onClick={() => updateAlertSettings({ onlyUsd: !alertSettings.onlyUsd })}
+            className={cn(
+              'rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer',
+              alertSettings.onlyUsd
+                ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
+                : 'bg-[var(--bg-surface-alt)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+            )}
+          >
+            {alertSettings.onlyUsd ? '🇺🇸 Sadece USD' : '🌍 Tüm Birimler'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateAlertSettings({ onlyHighImpact: !alertSettings.onlyHighImpact })}
+            className={cn(
+              'rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer',
+              alertSettings.onlyHighImpact
+                ? 'bg-rose-500/15 text-rose-400 border-rose-500/35'
+                : 'bg-amber-500/15 text-amber-400 border-amber-500/35'
+            )}
+          >
+            {alertSettings.onlyHighImpact ? '🔴 Sadece Kırmızı Klasör' : '🟠 Yüksek + Orta Etki'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateAlertSettings({ soundEnabled: !alertSettings.soundEnabled })}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer',
+              alertSettings.soundEnabled
+                ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+                : 'bg-[var(--bg-surface-alt)] text-[var(--text-muted)] border-[var(--border-subtle)]'
+            )}
+          >
+            {alertSettings.soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            <span>{alertSettings.soundEnabled ? 'Ses Açık' : 'Ses Kapalı'}</span>
+          </button>
+        </div>
+
+        {/* Action Buttons: 1-Tap Apple Calendar Bulk Alarms + Test Alert */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+          {(() => {
+            const matchingUpcoming = events.filter((ev) => {
+              if (new Date(ev.date).getTime() <= nowMs) return false;
+              if (alertSettings.onlyUsd && ev.country !== 'USD') return false;
+              if (alertSettings.onlyHighImpact) return ev.impact === 'High';
+              return ev.impact === 'High' || ev.impact === 'Medium';
+            });
+            return (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={matchingUpcoming.length === 0}
+                onClick={() => {
+                  downloadCalendarIcs(
+                    matchingUpcoming,
+                    alertSettings.leadMinutes,
+                    `chartlog-kritik-haberler-${alertSettings.leadMinutes}dk.ics`
+                  );
+                  toast.success(
+                    `${matchingUpcoming.length} haber için takvim alarmı indirildi`,
+                    `iPhone'da açıp "Tümünü Ekle" dediğinde her haberden ${alertSettings.leadMinutes} dk önce kilit ekranında çalar.`
+                  );
+                }}
+              >
+                <CalendarPlus className="h-3.5 w-3.5" />
+                <span>
+                  iPhone Takvimine Ekle ({matchingUpcoming.length} Haber · {alertSettings.leadMinutes}{' '}
+                  dk Alarm)
+                </span>
+              </Button>
+            );
+          })()}
+
+          <Button size="sm" variant="secondary" loading={testingAlert} onClick={handleTestAlert}>
+            <BellRing className="h-3.5 w-3.5" />
+            <span>Test Bildirimi Gönder</span>
+          </Button>
+        </div>
+
+        {isIosSafariBrowser && (
+          <p className="text-[11px] text-amber-400/90 leading-relaxed">
+            İpucu: Uygulama kapalıyken bile kilit ekranı alarmı almak için yukarıdaki{' '}
+            <strong>iPhone Takvimine Ekle</strong> butonunu kullanabilir veya siteyi Safari&apos;de{' '}
+            <strong>Paylaş → Ana Ekrana Ekle</strong> ile kurabilirsin.
+          </p>
+        )}
+        {notifyPermission === 'denied' && (
+          <p className="text-[11px] text-rose-400">
+            Tarayıcı bildirim izni engellenmiş — uygulama içi sesli uyarı ve iPhone Takvim alarmları
+            sorunsuz çalışmaya devam eder.
+          </p>
+        )}
+      </div>
+
       {/* Filters Panel */}
       <div className="surface-card rounded-2xl p-3.5 sm:p-4 space-y-3.5">
         {/* Time Scope Switcher */}
@@ -813,9 +1104,11 @@ export default function EconomicCalendarPage() {
                     const meta = IMPACT_META[ev.impact];
                     const currency = CURRENCY_MAP[ev.country];
                     const translated = translateEvent(ev.title);
+                    const isUpcoming = new Date(ev.date).getTime() > nowMs;
                     const isNext = ev.id === nextUpcomingGlobalId;
                     const isExpanded = expandedId === ev.id;
                     const hasDetail =
+                      isUpcoming ||
                       Boolean(translated.note) ||
                       translated.trTitle !== ev.title ||
                       Boolean(ev.period);
@@ -988,6 +1281,30 @@ export default function EconomicCalendarPage() {
                                 <div className="flex items-start gap-2 text-[var(--text-secondary)] leading-relaxed">
                                   <Info className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
                                   <span>{translated.note}</span>
+                                </div>
+                              )}
+                              {isUpcoming && (
+                                <div className="pt-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      downloadCalendarIcs(
+                                        [ev],
+                                        alertSettings.leadMinutes,
+                                        `chartlog-${ev.country.toLowerCase()}-alarm.ics`
+                                      );
+                                      toast.success(
+                                        'Takvim alarmı indirildi',
+                                        `${translated.trTitle} için ${alertSettings.leadMinutes} dk önceden hatırlatıcı hazır.`
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-500 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                                  >
+                                    <CalendarPlus className="h-3.5 w-3.5" />
+                                    <span>
+                                      Bu Habere Alarm Kur ({alertSettings.leadMinutes} dk önce · iPhone Takvim)
+                                    </span>
+                                  </button>
                                 </div>
                               )}
                             </div>
