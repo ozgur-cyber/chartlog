@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  Check,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -10,6 +11,7 @@ import {
   Heart,
   MessageCircle,
   Minus,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -29,7 +31,10 @@ import { useToast } from '@/context/ToastContext';
 import {
   addCommunityComment,
   createCommunityPost,
+  deleteCommunityComment,
   deleteCommunityPost,
+  editCommunityComment,
+  editCommunityPost,
   fetchCommunityPosts,
   formatCommunityRelativeTime,
   POPULAR_COMMUNITY_SYMBOLS,
@@ -116,6 +121,21 @@ export default function CommunityPage() {
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+
+  // Inline comment edit state
+  const [editingCommentKey, setEditingCommentKey] = useState<string | null>(null);
+  const [editingCommentText, setEditingCommentText] = useState('');
+
+  // Post edit modal state
+  const [editingPost, setEditingPost] = useState<CommunityPost | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editBody, setEditBody] = useState('');
+  const [editEntry, setEditEntry] = useState('');
+  const [editSl, setEditSl] = useState('');
+  const [editTp, setEditTp] = useState('');
+  const [editResult, setEditResult] = useState('');
+  const [editChartUrl, setEditChartUrl] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadFeed = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
@@ -385,6 +405,82 @@ export default function CommunityPage() {
     }
   };
 
+  const handleSaveCommentEdit = async (postId: string, commentId: string) => {
+    const trimmed = editingCommentText.trim();
+    if (!trimmed) {
+      toast.error('Yorum boş olamaz');
+      return;
+    }
+    setBusyActionId(`edit-c-${commentId}`);
+    try {
+      const updated = await editCommunityComment(postId, commentId, trimmed);
+      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+      setEditingCommentKey(null);
+      setEditingCommentText('');
+      toast.success('Yorum düzenlendi');
+    } catch (err) {
+      toast.error('Düzenlenemedi', err instanceof Error ? err.message : 'Hata oluştu.');
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const handleDeleteComment = async (postId: string, commentId: string) => {
+    setBusyActionId(`del-c-${commentId}`);
+    try {
+      const updated = await deleteCommunityComment(postId, commentId);
+      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+      if (editingCommentKey === `${postId}:${commentId}`) {
+        setEditingCommentKey(null);
+        setEditingCommentText('');
+      }
+      toast.info('Yorum silindi');
+    } catch (err) {
+      toast.error('Yorum silinemedi', err instanceof Error ? err.message : 'Hata oluştu.');
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const openEditPostModal = (post: CommunityPost) => {
+    setEditingPost(post);
+    setEditTitle(post.title);
+    setEditBody(post.body || '');
+    setEditEntry(post.entryPrice ? String(post.entryPrice) : '');
+    setEditSl(post.stopLoss ? String(post.stopLoss) : '');
+    setEditTp(post.takeProfit ? String(post.takeProfit) : '');
+    setEditResult(post.resultText || '');
+    setEditChartUrl(post.chartUrl || '');
+  };
+
+  const handleSavePostEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPost) return;
+    if (!editTitle.trim() && !editBody.trim()) {
+      toast.error('Başlık veya açıklama boş olamaz');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const updated = await editCommunityPost(editingPost.id, {
+        title: editTitle.trim(),
+        body: editBody.trim(),
+        entryPrice: editEntry ? Number(editEntry) : null,
+        stopLoss: editSl ? Number(editSl) : null,
+        takeProfit: editTp ? Number(editTp) : null,
+        resultText: editResult.trim(),
+        chartUrl: editChartUrl.trim(),
+      });
+      setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setEditingPost(null);
+      toast.success('Paylaşım düzenlendi');
+    } catch (err) {
+      toast.error('Düzenlenemedi', err instanceof Error ? err.message : 'Hata oluştu.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -619,6 +715,14 @@ export default function CommunityPage() {
                         <span className="text-[11px] text-[var(--text-muted)] font-num">
                           {formatCommunityRelativeTime(post.createdAt)}
                         </span>
+                        {post.editedAt && (
+                          <span
+                            title={`Düzenlendi: ${new Date(post.editedAt).toLocaleString('tr-TR')}`}
+                            className="text-[10px] italic text-[var(--text-muted)]"
+                          >
+                            (düzenlendi)
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-1.5 flex-wrap mt-1">
                         <span
@@ -679,9 +783,9 @@ export default function CommunityPage() {
                     </div>
                   </div>
 
-                  {/* Author Controls (Status + Delete) */}
+                  {/* Author Controls (Status + Edit + Delete) */}
                   {post.isOwner && (
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       {post.type === 'setup' && (
                         <select
                           value={post.setupStatus}
@@ -699,6 +803,15 @@ export default function CommunityPage() {
                           <option value="cancelled">İptal Edildi</option>
                         </select>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => openEditPostModal(post)}
+                        title="Paylaşımı düzenle"
+                        aria-label="Paylaşımı düzenle"
+                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-emerald-500 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         disabled={busyActionId === `del-${post.id}`}
@@ -845,24 +958,115 @@ export default function CommunityPage() {
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {post.comments.map((c) => (
-                          <div
-                            key={c.id}
-                            className="rounded-xl bg-[var(--bg-surface-alt)]/70 border border-[var(--border-subtle)] px-3 py-2"
-                          >
-                            <div className="flex items-center justify-between gap-2 text-[10px]">
-                              <span className="font-bold text-[var(--text-primary)]">
-                                @{c.authorUsername}
-                              </span>
-                              <span className="font-num text-[var(--text-muted)]">
-                                {formatCommunityRelativeTime(c.createdAt)}
-                              </span>
+                        {post.comments.map((c) => {
+                          const cKey = `${post.id}:${c.id}`;
+                          const isEditingThis = editingCommentKey === cKey;
+                          const canDeleteComment = c.isOwner || post.isOwner;
+                          return (
+                            <div
+                              key={c.id}
+                              className="rounded-xl bg-[var(--bg-surface-alt)]/70 border border-[var(--border-subtle)] px-3 py-2"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[10px]">
+                                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                  <span className="font-bold text-[var(--text-primary)] truncate">
+                                    @{c.authorUsername}
+                                  </span>
+                                  <span className="font-num text-[var(--text-muted)]">
+                                    {formatCommunityRelativeTime(c.createdAt)}
+                                  </span>
+                                  {c.editedAt && (
+                                    <span
+                                      title={`Düzenlendi: ${new Date(c.editedAt).toLocaleString('tr-TR')}`}
+                                      className="italic text-[var(--text-muted)]"
+                                    >
+                                      (düzenlendi)
+                                    </span>
+                                  )}
+                                </div>
+
+                                {(c.isOwner || canDeleteComment) && !isEditingThis && (
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {c.isOwner && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingCommentKey(cKey);
+                                          setEditingCommentText(c.text);
+                                        }}
+                                        title="Yorumu düzenle"
+                                        aria-label="Yorumu düzenle"
+                                        className="p-1 rounded-md text-[var(--text-muted)] hover:text-emerald-500 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+                                      >
+                                        <Pencil className="h-3 w-3" />
+                                      </button>
+                                    )}
+                                    {canDeleteComment && (
+                                      <button
+                                        type="button"
+                                        disabled={busyActionId === `del-c-${c.id}`}
+                                        onClick={() => void handleDeleteComment(post.id, c.id)}
+                                        title="Yorumu sil"
+                                        aria-label="Yorumu sil"
+                                        className="p-1 rounded-md text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              {isEditingThis ? (
+                                <div className="flex items-center gap-1.5 mt-1.5">
+                                  <input
+                                    type="text"
+                                    value={editingCommentText}
+                                    onChange={(e) => setEditingCommentText(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        void handleSaveCommentEdit(post.id, c.id);
+                                      } else if (e.key === 'Escape') {
+                                        setEditingCommentKey(null);
+                                        setEditingCommentText('');
+                                      }
+                                    }}
+                                    maxLength={400}
+                                    autoFocus
+                                    className="input-base !py-1 !px-2.5 !text-xs flex-1"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === `edit-c-${c.id}`}
+                                    onClick={() => void handleSaveCommentEdit(post.id, c.id)}
+                                    title="Kaydet"
+                                    aria-label="Kaydet"
+                                    className="h-7 w-7 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center shrink-0 hover:bg-emerald-400 cursor-pointer"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCommentKey(null);
+                                      setEditingCommentText('');
+                                    }}
+                                    title="İptal"
+                                    aria-label="İptal"
+                                    className="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center shrink-0 cursor-pointer"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-snug break-words">
+                                  {c.text}
+                                </p>
+                              )}
                             </div>
-                            <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-snug">
-                              {c.text}
-                            </p>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
 
@@ -1225,6 +1429,139 @@ export default function CommunityPage() {
                 <Button type="submit" size="sm" loading={submitting} disabled={isDemoMode}>
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>Toplulukta Yayınla</span>
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Post Modal */}
+      {editingPost && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setEditingPost(null);
+          }}
+        >
+          <div className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Pencil className="h-4 w-4 text-emerald-500" />
+                <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                  Paylaşımı Düzenle ({editingPost.symbol})
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingPost(null)}
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                aria-label="Kapat"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePostEdit} className="space-y-3">
+              <div>
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                  Başlık *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="input-base !py-2 !text-xs w-full"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
+                  Analiz &amp; Gerekçe
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={1200}
+                  value={editBody}
+                  onChange={(e) => setEditBody(e.target.value)}
+                  className="input-base !text-xs w-full resize-y"
+                />
+              </div>
+
+              {editingPost.type !== 'bias' && (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-[10px] text-[var(--text-muted)] block mb-1">
+                      {editingPost.type === 'setup' ? 'Hedef Giriş' : 'Giriş'}
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editEntry}
+                      onChange={(e) => setEditEntry(e.target.value)}
+                      className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-rose-400 block mb-1">Stop Loss</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editSl}
+                      onChange={(e) => setEditSl(e.target.value)}
+                      className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-emerald-500 block mb-1">Take Profit</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editTp}
+                      onChange={(e) => setEditTp(e.target.value)}
+                      className="input-base !py-1.5 !px-2 !text-xs font-num w-full"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {editingPost.type === 'trade' && (
+                <div>
+                  <label className="text-[10px] text-[var(--text-muted)] block mb-1">
+                    Sonuç (örn. +2.4R veya +$380)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={editResult}
+                    onChange={(e) => setEditResult(e.target.value)}
+                    className="input-base !py-1.5 !px-2.5 !text-xs font-num w-full"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="text-[11px] font-medium text-[var(--text-muted)] block mb-1">
+                  TradingView Grafik Linki (Opsiyonel)
+                </label>
+                <input
+                  type="url"
+                  value={editChartUrl}
+                  onChange={(e) => setEditChartUrl(e.target.value)}
+                  placeholder="https://www.tradingview.com/x/..."
+                  className="input-base !py-1.5 !text-xs w-full"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button type="button" variant="secondary" size="sm" onClick={() => setEditingPost(null)}>
+                  Vazgeç
+                </Button>
+                <Button type="submit" size="sm" loading={savingEdit}>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Değişiklikleri Kaydet</span>
                 </Button>
               </div>
             </form>

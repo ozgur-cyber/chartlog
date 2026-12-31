@@ -12,6 +12,7 @@ export interface CommunityComment {
   isOwner: boolean;
   text: string;
   createdAt: string;
+  editedAt: string | null;
 }
 
 export interface CommunityPost {
@@ -39,6 +40,7 @@ export interface CommunityPost {
   comments: CommunityComment[];
   createdAt: string;
   updatedAt: string;
+  editedAt: string | null;
 }
 
 export interface CreateCommunityPostInput {
@@ -230,6 +232,78 @@ export async function updateCommunitySetupStatus(
   };
   if (!res.ok || !data.ok || !data.post) {
     throw new Error(data.error || 'Durum güncellenemedi.');
+  }
+  return data.post;
+}
+
+export async function editCommunityComment(
+  postId: string,
+  commentId: string,
+  text: string
+): Promise<CommunityPost> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(COMMUNITY_ENDPOINT, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'edit_comment', postId, commentId, text }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    post?: CommunityPost;
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.post) {
+    throw new Error(data.error || 'Yorum düzenlenemedi.');
+  }
+  return data.post;
+}
+
+export async function deleteCommunityComment(
+  postId: string,
+  commentId: string
+): Promise<CommunityPost> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(COMMUNITY_ENDPOINT, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'delete_comment', postId, commentId }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    post?: CommunityPost;
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.post) {
+    throw new Error(data.error || 'Yorum silinemedi.');
+  }
+  return data.post;
+}
+
+export async function editCommunityPost(
+  postId: string,
+  patch: {
+    title: string;
+    body: string;
+    entryPrice?: number | null;
+    stopLoss?: number | null;
+    takeProfit?: number | null;
+    resultText?: string;
+    chartUrl?: string;
+  }
+): Promise<CommunityPost> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(COMMUNITY_ENDPOINT, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'edit_post', postId, ...patch }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    post?: CommunityPost;
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.post) {
+    throw new Error(data.error || 'Paylaşım düzenlenemedi.');
   }
   return data.post;
 }
