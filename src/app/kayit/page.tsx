@@ -28,7 +28,7 @@ import {
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { register, profile, enterDemoMode, backendReady } = useAuth();
+  const { register, profile, isDemoMode, enterDemoMode, backendReady } = useAuth();
   const toast = useToast();
 
   const [username, setUsername] = useState('');
@@ -47,8 +47,8 @@ export default function RegisterPage() {
   } | null>(null);
 
   useEffect(() => {
-    if (profile) router.replace('/dashboard');
-  }, [profile, router]);
+    if (profile && !isDemoMode) router.replace('/dashboard');
+  }, [profile, isDemoMode, router]);
 
   const trimmedUsername = username.trim();
   const usernameFormatErr = trimmedUsername ? validateUsernameFormat(trimmedUsername) : null;

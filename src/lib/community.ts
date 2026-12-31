@@ -124,8 +124,11 @@ export const POPULAR_COMMUNITY_SYMBOLS = [
   'NVDA',
 ];
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+async function getAuthHeaders(includeJsonContentType = true): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  if (includeJsonContentType) {
+    headers['Content-Type'] = 'application/json';
+  }
   if (!supabase) return headers;
   try {
     const { data } = await supabase.auth.getSession();
@@ -138,7 +141,7 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 }
 
 export async function fetchCommunityPosts(): Promise<CommunityPost[]> {
-  const headers = await getAuthHeaders();
+  const headers = await getAuthHeaders(false);
   const res = await fetch(COMMUNITY_ENDPOINT, {
     method: 'GET',
     headers,

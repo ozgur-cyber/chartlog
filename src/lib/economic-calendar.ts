@@ -302,6 +302,123 @@ const TRANSLATION_RULES: TranslationRule[] = [
     pattern: /building permits/i,
     tr: 'İnşaat İzinleri',
   },
+  {
+    pattern: /factory orders/i,
+    tr: 'Fabrika Siparişleri',
+  },
+  {
+    pattern: /total vehicle sales|domestic vehicle sales/i,
+    tr: 'Toplam Araç Satışları',
+  },
+  {
+    pattern: /car sales/i,
+    tr: 'Otomobil Satışları',
+  },
+  {
+    pattern: /truck sales/i,
+    tr: 'Kamyon / Ticari Araç Satışları',
+  },
+  {
+    pattern: /overall comprehensive risk/i,
+    tr: 'Genel Kapsamlı Risk Endeksi',
+  },
+  {
+    pattern: /wholesale inventories/i,
+    tr: 'Toptan Stoklar',
+  },
+  {
+    pattern: /business inventories/i,
+    tr: 'İşletme Stokları',
+  },
+  {
+    pattern: /construction spending/i,
+    tr: 'İnşaat Harcamaları',
+  },
+  {
+    pattern: /consumer credit/i,
+    tr: 'Tüketici Kredileri',
+  },
+  {
+    pattern: /industrial production/i,
+    tr: 'Sanayi Üretimi',
+  },
+  {
+    pattern: /capacity utilization/i,
+    tr: 'Kapasite Kullanım Oranı',
+  },
+  {
+    pattern: /import prices/i,
+    tr: 'İthalat Fiyat Endeksi',
+  },
+  {
+    pattern: /export prices/i,
+    tr: 'İhracat Fiyat Endeksi',
+  },
+  {
+    pattern: /challenger job cuts/i,
+    tr: 'Challenger İşten Çıkarma Verisi',
+  },
+  {
+    pattern: /continuing jobless claims/i,
+    tr: 'Devam Eden İşsizlik Başvuruları',
+  },
+  {
+    pattern: /jobless claims 4-?week/i,
+    tr: 'İşsizlik Başvuruları 4 Haftalık Ort.',
+  },
+  {
+    pattern: /average hourly earnings/i,
+    tr: 'Ortalama Saatlik Kazançlar',
+    note: 'Ücret enflasyonunu yansıtır; beklenti üstü veri Fed için şahin sinyal sayılır.',
+  },
+  {
+    pattern: /labor force participation/i,
+    tr: 'İşgücüne Katılım Oranı',
+  },
+  {
+    pattern: /baker hughes.*oil rig/i,
+    tr: 'Baker Hughes Petrol Kule Sayısı',
+  },
+  {
+    pattern: /baker hughes.*total rig/i,
+    tr: 'Baker Hughes Toplam Kule Sayısı',
+  },
+  {
+    pattern: /cftc.*net positions/i,
+    tr: 'CFTC Spekülatif Net Pozisyonlar',
+  },
+  {
+    pattern: /redbook/i,
+    tr: 'Redbook Perakende Satış Endeksi',
+  },
+  {
+    pattern: /nfib business optimism/i,
+    tr: 'NFIB Küçük İşletme İyimserlik Endeksi',
+  },
+  {
+    pattern: /fed balance sheet/i,
+    tr: 'Fed Bilanço Büyüklüğü',
+  },
+  {
+    pattern: /monthly budget statement|federal budget/i,
+    tr: 'ABD Federal Bütçe Dengesi',
+  },
+  {
+    pattern: /\b(\d+)-?(week|month|year)\s*(bill|note|bond)\s*auction/i,
+    tr: 'ABD Hazine Tahvil İhalesi',
+  },
+  {
+    pattern: /s&p global manufacturing pmi/i,
+    tr: 'S&P Global İmalat PMI',
+  },
+  {
+    pattern: /s&p global services pmi/i,
+    tr: 'S&P Global Hizmet PMI',
+  },
+  {
+    pattern: /s&p global composite pmi/i,
+    tr: 'S&P Global Bileşik PMI',
+  },
 ];
 
 export function translateEvent(title: string): { trTitle: string; note?: string; period?: string } {

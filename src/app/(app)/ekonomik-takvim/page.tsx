@@ -725,8 +725,8 @@ export default function EconomicCalendarPage() {
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)] truncate">
                   {sessionsState.isWeekendClosed
-                    ? 'Hafta sonu — Forex & Emtia kapalı (Kripto 7/24 açık)'
-                    : 'Yaz/Kış (DST) otomatik · Yerel saatinize göre canlı hesaplanır'}
+                    ? 'Hafta sonu — Forex & Emtia kapalı (Kripto 7/24)'
+                    : 'Yaz/Kış (DST) otomatik · Yerel saatinize göre'}
                 </p>
               </div>
             </div>
@@ -913,7 +913,7 @@ export default function EconomicCalendarPage() {
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
                 {alertSettings.pushSubscribed
-                  ? 'Site tamamen kapalıyken bile sunucu her 5 dakikada bir kontrol eder; hem kritik verilerden önce hem de ani son dakika gelişmelerinde kilit ekranına bildirim atar.'
+                  ? 'Site tamamen kapalıyken bile sunucu her 1 dakikada bir kontrol eder; hem kritik verilerden önce hem de ani son dakika gelişmelerinde kilit ekranına bildirim atar.'
                   : 'Site kapalıyken bile takvim verilerinden önce ve ani piyasa gelişmelerinde kilit ekranı bildirimi almak için Arka Plan Bildirimini Aç.'}
               </p>
             </div>
