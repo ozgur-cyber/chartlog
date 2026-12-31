@@ -2,6 +2,28 @@ import { translateEvent, CURRENCY_MAP, type EconomicCalendarEvent } from './econ
 
 export type AlertLeadMinutes = 5 | 15 | 30 | 60;
 
+export type BreakingSeverity = 'critical' | 'normal';
+
+export interface BreakingNewsItem {
+  id: string;
+  titleTr: string;
+  originalTitle: string;
+  source: string;
+  lang: 'tr' | 'en';
+  category: string;
+  severity: BreakingSeverity;
+  publishedAt: string;
+  url: string;
+}
+
+export interface BreakingNewsResponse {
+  ok: boolean;
+  updatedAt?: string;
+  total?: number;
+  criticalCount?: number;
+  items: BreakingNewsItem[];
+}
+
 export interface NewsAlertSettings {
   enabled: boolean;
   soundEnabled: boolean;
@@ -10,6 +32,7 @@ export interface NewsAlertSettings {
   leadMinutes: AlertLeadMinutes;
   onlyUsd: boolean;
   onlyHighImpact: boolean;
+  breakingNewsEnabled: boolean;
 }
 
 export const DEFAULT_NEWS_ALERT_SETTINGS: NewsAlertSettings = {
@@ -20,9 +43,11 @@ export const DEFAULT_NEWS_ALERT_SETTINGS: NewsAlertSettings = {
   leadMinutes: 15,
   onlyUsd: true,
   onlyHighImpact: true,
+  breakingNewsEnabled: true,
 };
 
 export const PUSH_API_BASE = 'https://chartlog-journal.netlify.app/.netlify/functions';
+export const BREAKING_NEWS_ENDPOINT = `${PUSH_API_BASE}/breaking-news`;
 export const VAPID_PUBLIC_KEY =
   'BJGykpVVpjcPJB-z2N9-Nqb3vnFNLgzZBDzW173Mr-5u6pFTo3tDgcXgKwkleV4LaFLgdNjqx88UjJsnLnXCGWs';
 
@@ -46,10 +71,26 @@ export function loadNewsAlertSettings(): NewsAlertSettings {
         : 15,
       onlyUsd: parsed.onlyUsd !== false,
       onlyHighImpact: parsed.onlyHighImpact !== false,
+      breakingNewsEnabled: parsed.breakingNewsEnabled !== false,
     };
   } catch {
     return DEFAULT_NEWS_ALERT_SETTINGS;
   }
+}
+
+export async function fetchBreakingNews(limit = 20): Promise<BreakingNewsResponse> {
+  const res = await fetch(`${BREAKING_NEWS_ENDPOINT}?limit=${limit}`, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`Son dakika akışı alınamadı (${res.status})`);
+  }
+  const data = (await res.json()) as BreakingNewsResponse;
+  return {
+    ok: Boolean(data.ok),
+    updatedAt: data.updatedAt,
+    total: data.total,
+    criticalCount: data.criticalCount,
+    items: Array.isArray(data.items) ? data.items : [],
+  };
 }
 
 export function saveNewsAlertSettings(settings: NewsAlertSettings): void {
@@ -204,7 +245,10 @@ export async function getActivePushSubscription(): Promise<PushSubscription | nu
  * and persist the subscription + filter settings on our Netlify Push backend.
  */
 export async function subscribeToBackgroundPush(
-  settings: Pick<NewsAlertSettings, 'leadMinutes' | 'onlyUsd' | 'onlyHighImpact'>
+  settings: Pick<
+    NewsAlertSettings,
+    'leadMinutes' | 'onlyUsd' | 'onlyHighImpact' | 'breakingNewsEnabled'
+  >
 ): Promise<{ ok: boolean; reason?: string }> {
   const support = getNotificationSupport();
   if (!support.pushSupported) {
@@ -259,6 +303,7 @@ export async function subscribeToBackgroundPush(
       leadMinutes: settings.leadMinutes,
       onlyUsd: settings.onlyUsd,
       onlyHighImpact: settings.onlyHighImpact,
+      breakingNewsEnabled: settings.breakingNewsEnabled,
     }),
   });
 
@@ -270,9 +315,12 @@ export async function subscribeToBackgroundPush(
   return { ok: true };
 }
 
-/** Sync updated preferences (leadMinutes, onlyUsd, onlyHighImpact) to the server if Push is active. */
+/** Sync updated preferences (leadMinutes, onlyUsd, onlyHighImpact, breakingNewsEnabled) to the server if Push is active. */
 export async function syncBackgroundPushPreferences(
-  settings: Pick<NewsAlertSettings, 'leadMinutes' | 'onlyUsd' | 'onlyHighImpact'>
+  settings: Pick<
+    NewsAlertSettings,
+    'leadMinutes' | 'onlyUsd' | 'onlyHighImpact' | 'breakingNewsEnabled'
+  >
 ): Promise<boolean> {
   try {
     const sub = await getActivePushSubscription();
@@ -285,6 +333,7 @@ export async function syncBackgroundPushPreferences(
         leadMinutes: settings.leadMinutes,
         onlyUsd: settings.onlyUsd,
         onlyHighImpact: settings.onlyHighImpact,
+        breakingNewsEnabled: settings.breakingNewsEnabled,
       }),
     });
     return res.ok;
@@ -311,7 +360,8 @@ export async function unsubscribeFromBackgroundPush(): Promise<void> {
 
 /** Send a real server-initiated encrypted Web Push test notification to this device. */
 export async function sendServerTestPush(
-  leadMinutes: AlertLeadMinutes
+  leadMinutes: AlertLeadMinutes,
+  mode: 'calendar' | 'breaking' = 'calendar'
 ): Promise<{ ok: boolean; reason?: string }> {
   try {
     const sub = await getActivePushSubscription();
@@ -324,6 +374,7 @@ export async function sendServerTestPush(
       body: JSON.stringify({
         subscription: sub.toJSON(),
         leadMinutes,
+        mode,
       }),
     });
     const data = await res.json().catch(() => ({}));

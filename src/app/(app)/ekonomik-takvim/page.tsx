@@ -11,14 +11,17 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
   Flame,
   Globe2,
   Info,
+  Radio,
   RefreshCw,
   Search,
   Sparkles,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { Button, Skeleton } from '@/components/ui/Primitives';
 import { useToast } from '@/context/ToastContext';
@@ -35,6 +38,7 @@ import {
 import {
   DEFAULT_NEWS_ALERT_SETTINGS,
   downloadCalendarIcs,
+  fetchBreakingNews,
   getActivePushSubscription,
   getNotificationSupport,
   loadNewsAlertSettings,
@@ -46,6 +50,7 @@ import {
   syncBackgroundPushPreferences,
   unsubscribeFromBackgroundPush,
   type AlertLeadMinutes,
+  type BreakingNewsItem,
   type NewsAlertSettings,
 } from '@/lib/news-alerts';
 import { cn } from '@/lib/format';
@@ -172,6 +177,13 @@ export default function EconomicCalendarPage() {
   const [isIosSafariBrowser, setIsIosSafariBrowser] = useState(false);
   const [togglingPush, setTogglingPush] = useState(false);
   const [testingAlert, setTestingAlert] = useState(false);
+  const [testingBreaking, setTestingBreaking] = useState(false);
+
+  // Live Breaking Market News state
+  const [breakingItems, setBreakingItems] = useState<BreakingNewsItem[]>([]);
+  const [breakingLoading, setBreakingLoading] = useState(true);
+  const [breakingOnlyCritical, setBreakingOnlyCritical] = useState(false);
+  const [showAllBreaking, setShowAllBreaking] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -204,6 +216,7 @@ export default function EconomicCalendarPage() {
           leadMinutes: next.leadMinutes,
           onlyUsd: next.onlyUsd,
           onlyHighImpact: next.onlyHighImpact,
+          breakingNewsEnabled: next.breakingNewsEnabled,
         });
       }
       return next;
@@ -219,6 +232,7 @@ export default function EconomicCalendarPage() {
           leadMinutes: alertSettings.leadMinutes,
           onlyUsd: alertSettings.onlyUsd,
           onlyHighImpact: alertSettings.onlyHighImpact,
+          breakingNewsEnabled: alertSettings.breakingNewsEnabled,
         });
         const sup = getNotificationSupport();
         setNotifyPermission(sup.permission);
@@ -235,7 +249,7 @@ export default function EconomicCalendarPage() {
           if (next.soundEnabled) playAlertChime();
           toast.success(
             'Arka plan Push bildirimleri aktif!',
-            `Site tamamen kapalıyken bile kritik haberlerden ${next.leadMinutes} dk önce telefonuna bildirim gelecek.`
+            `Site kapalıyken bile kritik verilerden ${next.leadMinutes} dk önce ve ani son dakika gelişmelerinde bildirim gelecek.`
           );
         } else {
           // Fall back to in-app live alerts while clearly explaining iOS Home Screen requirement if needed
@@ -272,7 +286,7 @@ export default function EconomicCalendarPage() {
       if (alertSettings.soundEnabled) playAlertChime();
 
       if (alertSettings.pushSubscribed) {
-        const pushRes = await sendServerTestPush(alertSettings.leadMinutes);
+        const pushRes = await sendServerTestPush(alertSettings.leadMinutes, 'calendar');
         if (pushRes.ok) {
           toast.success(
             'Gerçek sunucu Push bildirimi gönderildi!',
@@ -299,6 +313,40 @@ export default function EconomicCalendarPage() {
     }
   };
 
+  const handleTestBreakingAlert = async () => {
+    setTestingBreaking(true);
+    try {
+      if (alertSettings.soundEnabled) playAlertChime();
+
+      if (alertSettings.pushSubscribed) {
+        const pushRes = await sendServerTestPush(alertSettings.leadMinutes, 'breaking');
+        if (pushRes.ok) {
+          toast.success(
+            'Son Dakika Push testi gönderildi!',
+            'Kilit ekranına örnek anlık piyasa gelişmesi bildirimi birkaç saniye içinde düşecek.'
+          );
+          return;
+        }
+      }
+
+      const title = '🚨 SON DAKİKA · Jeopolitik / Piyasa Testi';
+      const body =
+        'Anlık gelişme uyarısı aktif! Küresel piyasalarda ani şok, Fed veya tarife gelişmesi olduğunda anında uyarılacaksın.';
+      const sentNative =
+        notifyPermission === 'granted'
+          ? await sendBrowserNotification(title, body, `breaking-test-${Date.now()}`)
+          : false;
+      toast.success(
+        title,
+        sentNative
+          ? 'Son dakika tarayıcı bildirimi + sesli uyarı çalıştı!'
+          : 'Son dakika uygulama içi uyarısı çalıştı! Kilit ekranı bildirimi için Arka Plan Bildirimini Aç.'
+      );
+    } finally {
+      setTestingBreaking(false);
+    }
+  };
+
   // Live clock for countdown & market sessions
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -307,12 +355,26 @@ export default function EconomicCalendarPage() {
     return () => clearInterval(timer);
   }, []);
 
+  const loadBreakingFeed = useCallback(async () => {
+    try {
+      const data = await fetchBreakingNews(18);
+      setBreakingItems(data.items);
+    } catch {
+      // Keep previous breaking items on transient error
+    } finally {
+      setBreakingLoading(false);
+    }
+  }, []);
+
   const fetchCalendar = useCallback(async () => {
     setRefreshing(true);
     setError(null);
 
     try {
-      const res = await fetch(`${CALENDAR_ENDPOINT}?fresh=1`, { cache: 'no-store' });
+      const [res] = await Promise.all([
+        fetch(`${CALENDAR_ENDPOINT}?fresh=1`, { cache: 'no-store' }),
+        loadBreakingFeed(),
+      ]);
       if (!res.ok) {
         throw new Error(`Sunucu yanıtı: ${res.status}`);
       }
@@ -327,7 +389,7 @@ export default function EconomicCalendarPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [loadBreakingFeed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -355,11 +417,32 @@ export default function EconomicCalendarPage() {
       }
     }
 
-    loadInitial();
+    async function loadInitialBreaking() {
+      try {
+        const data = await fetchBreakingNews(18);
+        if (!cancelled) {
+          setBreakingItems(data.items);
+        }
+      } catch {
+        // Silent fallback
+      } finally {
+        if (!cancelled) {
+          setBreakingLoading(false);
+        }
+      }
+    }
+
+    void loadInitial();
+    void loadInitialBreaking();
+    const breakingInterval = setInterval(() => {
+      void loadBreakingFeed();
+    }, 90_000);
+
     return () => {
       cancelled = true;
+      clearInterval(breakingInterval);
     };
-  }, []);
+  }, [loadBreakingFeed]);
 
   const nowMs = now.getTime();
   const todayKey = useMemo(() => getLocalDayKey(now.toISOString()), [now]);
@@ -811,11 +894,12 @@ export default function EconomicCalendarPage() {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
-                  Arka Plan Haber Bildirimleri (Push)
+                  Arka Plan Haber &amp; Son Dakika Bildirimleri (Push)
                 </h2>
                 {alertSettings.pushSubscribed ? (
                   <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
                     Arka Plan Push Aktif · {alertSettings.leadMinutes} dk önce
+                    {alertSettings.breakingNewsEnabled ? ' + Son Dakika' : ''}
                   </span>
                 ) : alertSettings.enabled ? (
                   <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-400">
@@ -829,8 +913,8 @@ export default function EconomicCalendarPage() {
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
                 {alertSettings.pushSubscribed
-                  ? 'Site tamamen kapalıyken bile sunucu her 5 dakikada bir kontrol eder ve haberden önce telefonuna kilit ekranı bildirimi atar.'
-                  : 'Site kapalıyken bile telefonuna otomatik kilit ekranı bildirimi gelmesi için Arka Plan Bildirimini Aç.'}
+                  ? 'Site tamamen kapalıyken bile sunucu her 5 dakikada bir kontrol eder; hem kritik verilerden önce hem de ani son dakika gelişmelerinde kilit ekranına bildirim atar.'
+                  : 'Site kapalıyken bile takvim verilerinden önce ve ani piyasa gelişmelerinde kilit ekranı bildirimi almak için Arka Plan Bildirimini Aç.'}
               </p>
             </div>
           </div>
@@ -882,6 +966,26 @@ export default function EconomicCalendarPage() {
 
           <button
             type="button"
+            onClick={() =>
+              updateAlertSettings({ breakingNewsEnabled: !alertSettings.breakingNewsEnabled })
+            }
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer',
+              alertSettings.breakingNewsEnabled
+                ? 'bg-rose-500/15 text-rose-400 border-rose-500/35'
+                : 'bg-[var(--bg-surface-alt)] text-[var(--text-muted)] border-[var(--border-subtle)]'
+            )}
+          >
+            <Zap className="h-3.5 w-3.5" />
+            <span>
+              {alertSettings.breakingNewsEnabled
+                ? '🚨 Anlık Gelişmeler Açık'
+                : 'Anlık Gelişmeler Kapalı'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => updateAlertSettings({ onlyUsd: !alertSettings.onlyUsd })}
             className={cn(
               'rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer',
@@ -925,8 +1029,8 @@ export default function EconomicCalendarPage() {
           </button>
         </div>
 
-        {/* Action Buttons: 1-Tap Apple Calendar Bulk Alarms + Test Alert */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+        {/* Action Buttons: 1-Tap Apple Calendar Bulk Alarms + Test Alerts */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-1">
           {(() => {
             const matchingUpcoming = events.filter((ev) => {
               if (new Date(ev.date).getTime() <= nowMs) return false;
@@ -960,10 +1064,22 @@ export default function EconomicCalendarPage() {
             );
           })()}
 
-          <Button size="sm" variant="secondary" loading={testingAlert} onClick={handleTestAlert}>
-            <BellRing className="h-3.5 w-3.5" />
-            <span>Test Bildirimi Gönder</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" loading={testingAlert} onClick={handleTestAlert}>
+              <BellRing className="h-3.5 w-3.5" />
+              <span>Takvim Testi</span>
+            </Button>
+
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={testingBreaking}
+              onClick={handleTestBreakingAlert}
+            >
+              <Zap className="h-3.5 w-3.5 text-rose-400" />
+              <span>Son Dakika Testi</span>
+            </Button>
+          </div>
         </div>
 
         {isIosSafariBrowser && (
@@ -979,6 +1095,168 @@ export default function EconomicCalendarPage() {
             sorunsuz çalışmaya devam eder.
           </p>
         )}
+      </div>
+
+      {/* Live Breaking Market Developments Feed */}
+      <div
+        id="anlik-gelismeler"
+        className="surface-card rounded-2xl p-4 sm:p-5 space-y-3 border border-rose-500/20"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="h-8 w-8 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+              <Radio className="h-4 w-4 animate-pulse" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                  Anlık Piyasa Gelişmeleri (Son Dakika)
+                </h2>
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold text-rose-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                  CANLI
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Jeopolitik, Fed, tarife, emtia &amp; kripto son dakika başlıkları · Acil gelişmeler otomatik Push atar
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setBreakingOnlyCritical(false)}
+              className={cn(
+                'rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                !breakingOnlyCritical
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              Tümü ({breakingItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setBreakingOnlyCritical(true)}
+              className={cn(
+                'rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                breakingOnlyCritical
+                  ? 'bg-rose-500 text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              🔴 Acil ({breakingItems.filter((i) => i.severity === 'critical').length})
+            </button>
+          </div>
+        </div>
+
+        {breakingLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
+        ) : (() => {
+            const visibleBreaking = breakingOnlyCritical
+              ? breakingItems.filter((i) => i.severity === 'critical')
+              : breakingItems;
+            const displayed = showAllBreaking ? visibleBreaking : visibleBreaking.slice(0, 5);
+
+            if (visibleBreaking.length === 0) {
+              return (
+                <div className="rounded-xl bg-[var(--bg-surface-alt)]/70 border border-[var(--border-subtle)] px-3.5 py-3 text-xs text-[var(--text-secondary)]">
+                  Şu anda filtreye uyan yeni anlık gelişme bulunmuyor. Yeni bir son dakika haberi düştüğünde burada görünür.
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-2">
+                {displayed.map((item) => {
+                  const ageMins = Math.max(
+                    0,
+                    Math.floor((nowMs - new Date(item.publishedAt).getTime()) / 60000)
+                  );
+                  const relTime =
+                    ageMins < 1
+                      ? 'Az önce'
+                      : ageMins < 60
+                        ? `${ageMins} dk önce`
+                        : ageMins < 1440
+                          ? `${Math.floor(ageMins / 60)} sa önce`
+                          : `${Math.floor(ageMins / 1440)} gün önce`;
+                  const isCritical = item.severity === 'critical';
+
+                  return (
+                    <a
+                      key={item.id}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={cn(
+                        'block rounded-xl border px-3 py-2.5 transition-colors group',
+                        isCritical
+                          ? 'bg-rose-500/8 border-rose-500/25 hover:border-rose-500/50'
+                          : 'bg-[var(--bg-surface-alt)]/60 border-[var(--border-subtle)] hover:border-emerald-500/35'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold shrink-0',
+                              isCritical
+                                ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                                : 'bg-amber-500/12 text-amber-500 border-amber-500/25'
+                            )}
+                          >
+                            {isCritical ? '🔴 ACİL' : '⚡ Gelişme'}
+                          </span>
+                          <span className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                            {item.category}
+                          </span>
+                          <span className="text-[10px] text-[var(--text-muted)] truncate">
+                            {item.source}
+                          </span>
+                        </div>
+                        <span className="font-num text-[10px] text-[var(--text-muted)] shrink-0">
+                          {relTime} · {formatEventTime(item.publishedAt)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs sm:text-[13px] font-semibold text-[var(--text-primary)] leading-snug group-hover:text-emerald-400 transition-colors">
+                          {item.titleTr}
+                        </p>
+                        <ExternalLink className="h-3.5 w-3.5 text-[var(--text-muted)] group-hover:text-emerald-400 shrink-0 mt-0.5 transition-colors" />
+                      </div>
+                    </a>
+                  );
+                })}
+
+                {visibleBreaking.length > 5 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllBreaking((prev) => !prev)}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)]/60 hover:bg-[var(--bg-surface-alt)] py-2 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    {showAllBreaking ? (
+                      <>
+                        <ChevronUp className="h-3.5 w-3.5" />
+                        <span>Daha Az Göster</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-3.5 w-3.5" />
+                        <span>Tüm Anlık Gelişmeleri Gör (+{visibleBreaking.length - 5})</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
       </div>
 
       {/* Filters Panel */}

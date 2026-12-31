@@ -11,6 +11,7 @@ import {
 import {
   ALERT_SETTINGS_EVENT,
   ensureServiceWorker,
+  fetchBreakingNews,
   hasAlertFired,
   loadNewsAlertSettings,
   markAlertFired,
@@ -29,6 +30,7 @@ export function NewsAlertMonitor() {
     events: [],
     fetchedAt: 0,
   });
+  const lastBreakingPollRef = useRef<number>(0);
 
   useEffect(() => {
     let settings: NewsAlertSettings = loadNewsAlertSettings();
@@ -44,6 +46,7 @@ export function NewsAlertMonitor() {
       if (settings.enabled) {
         ensureServiceWorker();
         void checkAlerts();
+        void checkBreakingNews(true);
       }
     };
 
@@ -115,14 +118,58 @@ export function NewsAlertMonitor() {
       }
     }
 
+    async function checkBreakingNews(force = false) {
+      if (!active || !settings.enabled || !settings.breakingNewsEnabled) return;
+      const nowMs = Date.now();
+      if (!force && nowMs - lastBreakingPollRef.current < 60_000) return;
+      lastBreakingPollRef.current = nowMs;
+
+      try {
+        const data = await fetchBreakingNews(12);
+        if (!active || data.items.length === 0) return;
+
+        let firedCount = 0;
+        for (const item of data.items) {
+          if (firedCount >= 2) break;
+          if (item.severity !== 'critical') continue;
+
+          const ageMs = nowMs - new Date(item.publishedAt).getTime();
+          // Only alert on genuinely fresh breaking developments from the last 15 minutes
+          if (ageMs < -5 * 60 * 1000 || ageMs > 15 * 60 * 1000) continue;
+
+          const dedupeKey = `breaking|${item.id}`;
+          if (hasAlertFired(dedupeKey)) continue;
+          markAlertFired(dedupeKey);
+          firedCount++;
+
+          const title = `🚨 SON DAKİKA · ${item.category}`;
+          const body = `${item.titleTr} (${item.source})`;
+
+          if (settings.soundEnabled) {
+            playAlertChime();
+          }
+
+          toast.info(title, body);
+
+          if (settings.browserNotifyEnabled && !settings.pushSubscribed) {
+            void sendBrowserNotification(title, body, `chartlog-breaking-${item.id}`);
+          }
+        }
+      } catch {
+        // Silent retry on next poll
+      }
+    }
+
     window.addEventListener(ALERT_SETTINGS_EVENT, handleSettingsChange);
     const interval = window.setInterval(() => {
       void checkAlerts();
+      void checkBreakingNews(false);
     }, 30_000);
 
-    // Run an initial check shortly after mount
+    // Run initial checks shortly after mount
     const bootTimer = window.setTimeout(() => {
       void checkAlerts();
+      void checkBreakingNews(true);
     }, 2500);
 
     return () => {
