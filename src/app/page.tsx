@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { Button } from '@/components/ui/Primitives';
+import { SiteStatsBadge } from '@/components/ui/SiteStatsBadge';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 
@@ -161,6 +162,7 @@ export default function LandingPage() {
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-16 pb-16 sm:pt-24 sm:pb-24">
           <div className="max-w-3xl">
+            <SiteStatsBadge variant="hero" className="mb-5" />
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-500 mb-4">
               Global Piyasalar · USD Bazlı İşlem Günlüğü
             </p>

@@ -31,6 +31,7 @@ import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { NewsAlertMonitor } from '@/components/alerts/NewsAlertMonitor';
+import { SiteStatsBadge } from '@/components/ui/SiteStatsBadge';
 import { cn, formatUSD } from '@/lib/format';
 
 const NAV_ITEMS = [
@@ -278,6 +279,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <SiteStatsBadge variant="topbar" />
+
             {isDemoMode && (
               <div className="hidden md:flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-400">
                 <Sparkles className="h-3.5 w-3.5" />
@@ -314,6 +317,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </header>
+
+        {/* Mobile Live Active & Registered Users Strip */}
+        <SiteStatsBadge variant="mobile-bar" />
 
         {/* Unverified Email Warning Banner (live mode only) */}
         {!isDemoMode && !emailVerified && (

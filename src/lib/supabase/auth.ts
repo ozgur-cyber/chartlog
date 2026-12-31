@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './client';
 import { deleteAllUserScreenshots } from './storage';
+import { sendSiteStatsUnregister } from '@/lib/site-stats';
 import type { UserProfile } from '@/types';
 
 interface ProfileRow {
@@ -412,7 +413,7 @@ export async function deleteAccountCompletely(
   }
 
   // 1. Re-verify credentials
-  const { error: verifyError } = await supabase.auth.signInWithPassword({
+  const { data: verifyData, error: verifyError } = await supabase.auth.signInWithPassword({
     email: email.trim(),
     password: currentPassword,
   });
@@ -420,8 +421,11 @@ export async function deleteAccountCompletely(
     throw new Error('Mevcut şifreniz hatalı.');
   }
 
-  // 2. Clean up all private screenshots in Storage
-  await deleteAllUserScreenshots(uid);
+  // 2. Clean up all private screenshots in Storage & unregister from member stats
+  await Promise.all([
+    deleteAllUserScreenshots(uid),
+    sendSiteStatsUnregister(verifyData.session?.access_token),
+  ]);
 
   // 3. Delete all ChartLog tables + auth.users via SECURITY DEFINER RPC
   const { error: rpcError } = await supabase.rpc('chartlog_delete_my_account');
