@@ -142,6 +142,13 @@ export default function CommunityPage() {
   // Fullscreen chart image lightbox
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
 
+  // Delete confirmation dialog state (prevents accidental tap-to-delete on mobile)
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | { kind: 'post'; postId: string; label: string }
+    | { kind: 'comment'; postId: string; commentId: string; label: string }
+    | null
+  >(null);
+
   // Comments UI state
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
@@ -1076,7 +1083,13 @@ export default function CommunityPage() {
                       <button
                         type="button"
                         disabled={busyActionId === `del-${post.id}`}
-                        onClick={() => void handleDelete(post.id)}
+                        onClick={() =>
+                          setDeleteConfirm({
+                            kind: 'post',
+                            postId: post.id,
+                            label: `${post.symbol} · ${post.title}`,
+                          })
+                        }
                         title="Paylaşımı sil"
                         aria-label="Paylaşımı sil"
                         className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
@@ -1300,7 +1313,14 @@ export default function CommunityPage() {
                                       <button
                                         type="button"
                                         disabled={busyActionId === `del-c-${c.id}`}
-                                        onClick={() => void handleDeleteComment(post.id, c.id)}
+                                        onClick={() =>
+                                          setDeleteConfirm({
+                                            kind: 'comment',
+                                            postId: post.id,
+                                            commentId: c.id,
+                                            label: c.text.length > 90 ? `${c.text.slice(0, 90)}…` : c.text,
+                                          })
+                                        }
                                         title="Yorumu sil"
                                         aria-label="Yorumu sil"
                                         className="p-1 rounded-md text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
@@ -2248,6 +2268,70 @@ export default function CommunityPage() {
             onClick={(e) => e.stopPropagation()}
             className="max-w-full max-h-[82vh] object-contain rounded-xl border border-white/15 shadow-2xl"
           />
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal (Posts & Comments) */}
+      {deleteConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !busyActionId) setDeleteConfirm(null);
+          }}
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+                <Trash2 className="h-5 w-5 text-rose-400" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  {deleteConfirm.kind === 'post'
+                    ? 'Bu paylaşımı silmek istediğine emin misin?'
+                    : 'Bu yorumu silmek istediğine emin misin?'}
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] mt-1 break-words">
+                  {deleteConfirm.label}
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)] mt-1.5">
+                  Bu işlem geri alınamaz.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={Boolean(busyActionId)}
+                onClick={() => setDeleteConfirm(null)}
+              >
+                Vazgeç
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                loading={
+                  deleteConfirm.kind === 'post'
+                    ? busyActionId === `del-${deleteConfirm.postId}`
+                    : busyActionId === `del-c-${deleteConfirm.commentId}`
+                }
+                onClick={async () => {
+                  if (deleteConfirm.kind === 'post') {
+                    await handleDelete(deleteConfirm.postId);
+                  } else {
+                    await handleDeleteComment(deleteConfirm.postId, deleteConfirm.commentId);
+                  }
+                  setDeleteConfirm(null);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Evet, Sil</span>
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </div>
