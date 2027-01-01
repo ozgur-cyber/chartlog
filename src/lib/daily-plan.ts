@@ -69,7 +69,7 @@ export const MOOD_OPTIONS: Array<{ id: TraderMood; label: string; emoji: string;
 ];
 
 export const DAILY_PLAN_ENDPOINT =
-  'https://chartlog-journal.netlify.app/.netlify/functions/daily-plan';
+  'https://chartlog-admin-api-production.up.railway.app/nf/daily-plan';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const y = date.getFullYear();

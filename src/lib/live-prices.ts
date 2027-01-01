@@ -20,7 +20,7 @@ export interface LivePricesResponse {
 }
 
 export const LIVE_PRICES_ENDPOINT =
-  'https://chartlog-journal.netlify.app/.netlify/functions/live-prices';
+  'https://chartlog-admin-api-production.up.railway.app/nf/live-prices';
 
 export function normalizePriceSymbol(raw: string): string {
   return raw.trim().toUpperCase().replace(/[\s/.-]/g, '');

@@ -46,7 +46,7 @@ export const DEFAULT_NEWS_ALERT_SETTINGS: NewsAlertSettings = {
   breakingNewsEnabled: true,
 };
 
-export const PUSH_API_BASE = 'https://chartlog-journal.netlify.app/.netlify/functions';
+export const PUSH_API_BASE = 'https://chartlog-admin-api-production.up.railway.app/nf';
 export const BREAKING_NEWS_ENDPOINT = `${PUSH_API_BASE}/breaking-news`;
 export const VAPID_PUBLIC_KEY =
   'BJGykpVVpjcPJB-z2N9-Nqb3vnFNLgzZBDzW173Mr-5u6pFTo3tDgcXgKwkleV4LaFLgdNjqx88UjJsnLnXCGWs';
@@ -459,7 +459,7 @@ function buildVEventBlock(ev: EconomicCalendarEvent, leadMinutes: AlertLeadMinut
     ev.forecast ? `Beklenti: ${ev.forecast}` : '',
     ev.previous ? `Onceki: ${ev.previous}` : '',
     note ? `Not: ${note}` : '',
-    `https://ozgur-cyber.github.io/ekonomik-takvim/`,
+    `https://chartlog-journal.github.io/ekonomik-takvim/`,
   ].filter(Boolean);
 
   const uid = `${ev.id.replace(/[^a-zA-Z0-9_-]/g, '')}@chartlog.app`;

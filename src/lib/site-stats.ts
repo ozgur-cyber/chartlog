@@ -5,7 +5,7 @@ export interface SiteStatsData {
 }
 
 export const SITE_STATS_ENDPOINT =
-  'https://chartlog-journal.netlify.app/.netlify/functions/site-stats';
+  'https://chartlog-admin-api-production.up.railway.app/nf/site-stats';
 
 const SESSION_ID_KEY = 'chartlog_live_session_id_v1';
 

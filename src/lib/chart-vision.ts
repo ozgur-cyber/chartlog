@@ -3,9 +3,9 @@ import type { CommunityTimeframe } from '@/lib/community';
 import type { MarketType, TradeDirection, TradeStatus } from '@/types';
 
 const ANALYZE_CHART_ENDPOINT =
-  'https://chartlog-journal.netlify.app/.netlify/functions/analyze-chart';
+  'https://chartlog-admin-api-production.up.railway.app/nf/analyze-chart';
 const COMMUNITY_IMAGE_ENDPOINT =
-  'https://chartlog-journal.netlify.app/.netlify/functions/community-image';
+  'https://chartlog-admin-api-production.up.railway.app/nf/community-image';
 
 export interface PreparedChartImage {
   normalizedFile: File;
