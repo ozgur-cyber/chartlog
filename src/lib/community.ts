@@ -9,7 +9,9 @@ export type SetupStatus = 'waiting' | 'active' | 'tp_hit' | 'sl_hit' | 'cancelle
 export interface CommunityComment {
   id: string;
   authorUsername: string;
+  authorIsAdmin?: boolean;
   isOwner: boolean;
+  canModerate?: boolean;
   text: string;
   createdAt: string;
   editedAt: string | null;
@@ -18,7 +20,10 @@ export interface CommunityComment {
 export interface CommunityPost {
   id: string;
   authorUsername: string;
+  authorIsAdmin?: boolean;
   isOwner: boolean;
+  canModerate?: boolean;
+  isPinned?: boolean;
   type: CommunityPostType;
   symbol: string;
   market: MarketType;
@@ -64,7 +69,7 @@ export interface CreateCommunityPostInput {
 }
 
 export const COMMUNITY_ENDPOINT =
-  'https://chartlog-journal.netlify.app/.netlify/functions/community';
+  'https://chartlog-admin-api-production.up.railway.app/community';
 
 export const POST_TYPE_META: Record<
   CommunityPostType,
@@ -323,6 +328,24 @@ export async function deleteCommunityPost(postId: string): Promise<void> {
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Paylaşım silinemedi.');
   }
+}
+
+export async function toggleCommunityPin(postId: string): Promise<CommunityPost> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(COMMUNITY_ENDPOINT, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'pin', postId }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    post?: CommunityPost;
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.post) {
+    throw new Error(data.error || 'Sabitleme durumu güncellenemedi.');
+  }
+  return data.post;
 }
 
 export function formatCommunityRelativeTime(iso: string): string {

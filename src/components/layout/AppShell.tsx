@@ -25,6 +25,7 @@ import {
   Newspaper,
   ClipboardCheck,
   Users,
+  ShieldCheck,
 } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { Button, Skeleton } from '@/components/ui/Primitives';
@@ -34,6 +35,8 @@ import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { NewsAlertMonitor } from '@/components/alerts/NewsAlertMonitor';
 import { SiteStatsBadge } from '@/components/ui/SiteStatsBadge';
+import { AnnouncementBanner } from '@/components/layout/AnnouncementBanner';
+import { checkAdminStatus } from '@/lib/admin';
 import { cn, formatUSD } from '@/lib/format';
 
 const NAV_ITEMS = [
@@ -72,12 +75,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const mobileOpen = mobileOpenPath === pathname;
   const setMobileOpen = (open: boolean) => setMobileOpenPath(open ? pathname : null);
   const [resendingEmail, setResendingEmail] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !profile) {
       router.replace('/giris');
     }
   }, [authLoading, profile, router]);
+
+  useEffect(() => {
+    let active = true;
+    async function verifyAdmin() {
+      if (isDemoMode || !profile) {
+        if (active) setIsAdmin(false);
+        return;
+      }
+      const res = await checkAdminStatus();
+      if (active) setIsAdmin(res.isAdmin);
+    }
+    void verifyAdmin();
+    return () => {
+      active = false;
+    };
+  }, [isDemoMode, profile]);
 
   if (authLoading || !profile) {
     return (
@@ -198,6 +218,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           );
         })}
+
+        {isAdmin && (
+          <div className="pt-2 mt-2 border-t border-[var(--border-subtle)]">
+            <Link
+              href="/admin"
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-[13px] font-semibold transition-colors',
+                pathname === '/admin' || pathname.startsWith('/admin/')
+                  ? 'bg-amber-500/15 text-amber-400 border border-amber-500/35'
+                  : 'text-amber-400/90 hover:text-amber-300 hover:bg-amber-500/10 border border-transparent'
+              )}
+            >
+              <span className="flex items-center gap-3">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>Admin Panel</span>
+              </span>
+              <span className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[9px] font-bold">
+                KURUCU
+              </span>
+            </Link>
+          </div>
+        )}
       </nav>
 
       {/* User Footer */}
@@ -325,6 +367,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Mobile Live Active & Registered Users Strip */}
         <SiteStatsBadge variant="mobile-bar" />
+
+        {/* Global Admin Announcement Banner */}
+        <AnnouncementBanner />
 
         {/* Unverified Email Warning Banner (live mode only) */}
         {!isDemoMode && !emailVerified && (

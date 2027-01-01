@@ -11,6 +11,7 @@ import {
   ChevronUp,
   ClipboardPaste,
   Clock,
+  Crown,
   ExternalLink,
   Filter,
   Heart,
@@ -20,6 +21,7 @@ import {
   MessageCircle,
   Minus,
   Pencil,
+  Pin,
   Plus,
   RefreshCw,
   Search,
@@ -51,6 +53,7 @@ import {
   POST_TYPE_META,
   SETUP_STATUS_META,
   toggleCommunityLike,
+  toggleCommunityPin,
   updateCommunitySetupStatus,
   type CommunityDirection,
   type CommunityPost,
@@ -641,6 +644,25 @@ export default function CommunityPage() {
     }
   };
 
+  const handleTogglePin = async (postId: string) => {
+    setBusyActionId(`pin-${postId}`);
+    try {
+      const updated = await toggleCommunityPin(postId);
+      setPosts((prev) => {
+        const next = prev.map((p) => (p.id === postId ? updated : p));
+        return [...next].sort((a, b) => {
+          if (Boolean(a.isPinned) !== Boolean(b.isPinned)) return a.isPinned ? -1 : 1;
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        });
+      });
+      toast.success(updated.isPinned ? 'Paylaşım en üste sabitlendi' : 'Sabitleme kaldırıldı');
+    } catch (err) {
+      toast.error('İşlem başarısız', err instanceof Error ? err.message : 'Hata oluştu.');
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
   const handleSaveCommentEdit = async (postId: string, commentId: string) => {
     const trimmed = editingCommentText.trim();
     if (!trimmed) {
@@ -967,11 +989,31 @@ export default function CommunityPage() {
             const commentsOpen = openCommentsId === post.id;
 
             return (
-              <Card key={post.id} className="p-4 sm:p-5 space-y-3">
+              <Card
+                key={post.id}
+                className={cn(
+                  'p-4 sm:p-5 space-y-3',
+                  post.isPinned && 'border-amber-500/40 bg-amber-500/[0.03]'
+                )}
+              >
+                {post.isPinned && (
+                  <div className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-bold text-amber-400">
+                    <Pin className="h-3 w-3" />
+                    <span>Sabitlenmiş Paylaşım</span>
+                  </div>
+                )}
+
                 {/* Post Top Row: Author + Badges */}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="h-9 w-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-xs font-bold text-emerald-500 uppercase shrink-0">
+                    <div
+                      className={cn(
+                        'h-9 w-9 rounded-xl border flex items-center justify-center text-xs font-bold uppercase shrink-0',
+                        post.authorIsAdmin
+                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                          : 'bg-emerald-500/15 border-emerald-500/25 text-emerald-500'
+                      )}
+                    >
                       {post.authorUsername.slice(0, 2)}
                     </div>
                     <div className="min-w-0">
@@ -979,6 +1021,12 @@ export default function CommunityPage() {
                         <span className="text-xs font-bold text-[var(--text-primary)] truncate">
                           @{post.authorUsername}
                         </span>
+                        {post.authorIsAdmin && (
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-400">
+                            <Crown className="h-2.5 w-2.5" />
+                            <span>Kurucu</span>
+                          </span>
+                        )}
                         <span className="text-[10px] text-[var(--text-muted)]">·</span>
                         <span className="text-[11px] text-[var(--text-muted)] font-num">
                           {formatCommunityRelativeTime(post.createdAt)}
@@ -1051,9 +1099,26 @@ export default function CommunityPage() {
                     </div>
                   </div>
 
-                  {/* Author Controls (Status + Edit + Delete) */}
-                  {post.isOwner && (
+                  {/* Author / Admin Controls (Pin + Status + Edit + Delete) */}
+                  {(post.isOwner || post.canModerate) && (
                     <div className="flex items-center gap-1 shrink-0">
+                      {post.canModerate && (
+                        <button
+                          type="button"
+                          disabled={busyActionId === `pin-${post.id}`}
+                          onClick={() => void handleTogglePin(post.id)}
+                          title={post.isPinned ? 'Sabitlemeyi kaldır' : 'En üste sabitle'}
+                          aria-label={post.isPinned ? 'Sabitlemeyi kaldır' : 'En üste sabitle'}
+                          className={cn(
+                            'p-1.5 rounded-lg transition-colors cursor-pointer',
+                            post.isPinned
+                              ? 'text-amber-400 bg-amber-500/15'
+                              : 'text-[var(--text-muted)] hover:text-amber-400 hover:bg-amber-500/10'
+                          )}
+                        >
+                          <Pin className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       {post.type === 'setup' && (
                         <select
                           value={post.setupStatus}
@@ -1269,7 +1334,8 @@ export default function CommunityPage() {
                         {post.comments.map((c) => {
                           const cKey = `${post.id}:${c.id}`;
                           const isEditingThis = editingCommentKey === cKey;
-                          const canDeleteComment = c.isOwner || post.isOwner;
+                          const canEditComment = Boolean(c.isOwner || c.canModerate);
+                          const canDeleteComment = Boolean(c.isOwner || post.isOwner || c.canModerate);
                           return (
                             <div
                               key={c.id}
@@ -1280,6 +1346,12 @@ export default function CommunityPage() {
                                   <span className="font-bold text-[var(--text-primary)] truncate">
                                     @{c.authorUsername}
                                   </span>
+                                  {c.authorIsAdmin && (
+                                    <span className="inline-flex items-center gap-0.5 rounded border border-amber-500/35 bg-amber-500/15 px-1 py-0.5 text-[8px] font-bold text-amber-400">
+                                      <Crown className="h-2.5 w-2.5" />
+                                      <span>Kurucu</span>
+                                    </span>
+                                  )}
                                   <span className="font-num text-[var(--text-muted)]">
                                     {formatCommunityRelativeTime(c.createdAt)}
                                   </span>
@@ -1293,9 +1365,9 @@ export default function CommunityPage() {
                                   )}
                                 </div>
 
-                                {(c.isOwner || canDeleteComment) && !isEditingThis && (
+                                {(canEditComment || canDeleteComment) && !isEditingThis && (
                                   <div className="flex items-center gap-1 shrink-0">
-                                    {c.isOwner && (
+                                    {canEditComment && (
                                       <button
                                         type="button"
                                         onClick={() => {
