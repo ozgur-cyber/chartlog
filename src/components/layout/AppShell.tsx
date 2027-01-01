@@ -199,6 +199,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
+        {isAdmin && (
+          <div className="pb-2 mb-2 border-b border-[var(--border-subtle)]">
+            <Link
+              href="/admin"
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-[13px] font-semibold transition-colors',
+                pathname === '/admin' || pathname.startsWith('/admin/')
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/45'
+                  : 'bg-amber-500/10 text-amber-400 hover:text-amber-300 hover:bg-amber-500/15 border border-amber-500/25'
+              )}
+            >
+              <span className="flex items-center gap-3">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>Admin Panel</span>
+              </span>
+              <span className="rounded bg-amber-500/20 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-bold">
+                KURUCU
+              </span>
+            </Link>
+          </div>
+        )}
+
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -218,28 +240,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           );
         })}
-
-        {isAdmin && (
-          <div className="pt-2 mt-2 border-t border-[var(--border-subtle)]">
-            <Link
-              href="/admin"
-              className={cn(
-                'flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-[13px] font-semibold transition-colors',
-                pathname === '/admin' || pathname.startsWith('/admin/')
-                  ? 'bg-amber-500/15 text-amber-400 border border-amber-500/35'
-                  : 'text-amber-400/90 hover:text-amber-300 hover:bg-amber-500/10 border border-transparent'
-              )}
-            >
-              <span className="flex items-center gap-3">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-amber-400" />
-                <span>Admin Panel</span>
-              </span>
-              <span className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[9px] font-bold">
-                KURUCU
-              </span>
-            </Link>
-          </div>
-        )}
       </nav>
 
       {/* User Footer */}
@@ -344,6 +344,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <RotateCcw className="h-3 w-3" />
                 </button>
               </div>
+            )}
+
+            {isAdmin && (
+              <Link
+                href="/admin"
+                title="Admin Panel (Kurucu)"
+                aria-label="Admin Panel"
+                className={cn(
+                  'h-9 px-2.5 shrink-0 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors',
+                  pathname === '/admin' || pathname.startsWith('/admin/')
+                    ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                    : 'border-amber-500/35 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+                )}
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">Admin</span>
+              </Link>
             )}
 
             <Link href="/islemler?yeni=1">
