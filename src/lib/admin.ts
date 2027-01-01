@@ -29,6 +29,7 @@ export interface AdminUserRow {
   id: string;
   communityHash: string | null;
   username: string;
+  avatarUrl?: string | null;
   email: string | null;
   isOnline: boolean;
   isAdmin: boolean;

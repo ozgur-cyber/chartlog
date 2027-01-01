@@ -29,6 +29,7 @@ export interface UserProfile {
   username: string;
   usernameLower: string;
   email: string;
+  avatarUrl?: string | null;
   emailVerified?: boolean;
   defaultAccountId?: string | null;
   createdAt: string;

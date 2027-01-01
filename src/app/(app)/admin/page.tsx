@@ -44,6 +44,7 @@ import {
 } from '@/lib/admin';
 import { cn } from '@/lib/format';
 import { Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 
 type AdminTab = 'overview' | 'moderation' | 'users' | 'broadcast' | 'health';
 
@@ -729,17 +730,14 @@ export default function AdminPanelPage() {
             {filteredUsers.map((u) => (
               <Card key={u.id} className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={cn(
-                      'h-10 w-10 rounded-xl border flex items-center justify-center text-xs font-bold uppercase shrink-0 relative',
-                      u.isAdmin
-                        ? 'bg-amber-500/15 border-amber-500/35 text-amber-400'
-                        : u.isBanned
-                          ? 'bg-rose-500/15 border-rose-500/35 text-rose-400'
-                          : 'bg-emerald-500/12 border-emerald-500/25 text-emerald-500'
-                    )}
-                  >
-                    {u.username.slice(0, 2)}
+                  <div className="relative shrink-0">
+                    <UserAvatar
+                      username={u.username}
+                      avatarUrl={u.avatarUrl}
+                      isFounder={u.isAdmin}
+                      size="md"
+                      className={u.isBanned ? 'border-rose-500/40 bg-rose-500/15 text-rose-400' : undefined}
+                    />
                     {u.isOnline && (
                       <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 border-2 border-[var(--bg-surface)]" />
                     )}

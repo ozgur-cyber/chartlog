@@ -15,6 +15,7 @@ import {
   resendVerification,
 } from '@/lib/supabase/auth';
 import { DEMO_USER } from '@/lib/demo-data';
+import { uploadProfileAvatar, deleteProfileAvatar } from '@/lib/avatar';
 import type { UserProfile } from '@/types';
 
 const DEMO_SESSION_KEY = 'chartlog_demo_session';
@@ -36,6 +37,8 @@ interface AuthContextValue {
   enterDemoMode: () => void;
   logout: () => Promise<void>;
   updateUsername: (newUsername: string) => Promise<void>;
+  updateAvatar: (file: File) => Promise<string>;
+  removeAvatar: () => Promise<void>;
   updatePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   deleteAccount: (currentPassword: string) => Promise<void>;
   sendVerification: (email?: string) => Promise<void>;
@@ -123,6 +126,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           typeof user.user_metadata?.username === 'string'
             ? user.user_metadata.username
             : undefined;
+        const metaAvatarUrl =
+          typeof user.user_metadata?.avatar_url === 'string' && user.user_metadata.avatar_url.trim()
+            ? user.user_metadata.avatar_url.trim()
+            : null;
 
         try {
           let docProfile = await getUserProfile(user.id, isVerified);
@@ -135,6 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (docProfile) {
             setProfile({
               ...docProfile,
+              avatarUrl: metaAvatarUrl ?? docProfile.avatarUrl ?? null,
               emailVerified: isVerified,
             });
           } else {
@@ -144,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               username: fallbackName,
               usernameLower: fallbackName.toLowerCase(),
               email: user.email || '',
+              avatarUrl: metaAvatarUrl,
               emailVerified: isVerified,
               defaultAccountId: null,
               createdAt: user.created_at || new Date().toISOString(),
@@ -238,10 +247,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const updated = await changeUsername(profile.uid, profile.usernameLower, newUsername);
-      setProfile({ ...updated, emailVerified: Boolean(user?.email_confirmed_at) });
+      setProfile({
+        ...updated,
+        avatarUrl: profile.avatarUrl ?? null,
+        emailVerified: Boolean(user?.email_confirmed_at),
+      });
     },
     [isDemoMode, profile, user]
   );
+
+  const updateAvatar = useCallback(
+    async (file: File): Promise<string> => {
+      if (!profile) throw new Error('Oturum bulunamadı.');
+      const url = await uploadProfileAvatar(file, isDemoMode);
+      const updated: UserProfile = {
+        ...profile,
+        avatarUrl: url,
+        updatedAt: new Date().toISOString(),
+      };
+      if (isDemoMode) {
+        try {
+          window.localStorage.setItem(DEMO_PROFILE_KEY, JSON.stringify(updated));
+        } catch {
+          // Ignore storage quota error
+        }
+      }
+      setProfile(updated);
+      return url;
+    },
+    [isDemoMode, profile]
+  );
+
+  const removeAvatar = useCallback(async () => {
+    if (!profile) throw new Error('Oturum bulunamadı.');
+    await deleteProfileAvatar(isDemoMode);
+    const updated: UserProfile = {
+      ...profile,
+      avatarUrl: null,
+      updatedAt: new Date().toISOString(),
+    };
+    if (isDemoMode) {
+      try {
+        window.localStorage.setItem(DEMO_PROFILE_KEY, JSON.stringify(updated));
+      } catch {
+        // Ignore
+      }
+    }
+    setProfile(updated);
+  }, [isDemoMode, profile]);
 
   const updatePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
@@ -290,9 +343,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!freshUser) return;
     setUser(freshUser);
     const verified = Boolean(freshUser.email_confirmed_at);
+    const metaAvatarUrl =
+      typeof freshUser.user_metadata?.avatar_url === 'string' &&
+      freshUser.user_metadata.avatar_url.trim()
+        ? freshUser.user_metadata.avatar_url.trim()
+        : null;
     const docProfile = await getUserProfile(freshUser.id, verified);
     if (docProfile) {
-      setProfile({ ...docProfile, emailVerified: verified });
+      setProfile({ ...docProfile, avatarUrl: metaAvatarUrl, emailVerified: verified });
     }
   }, [isDemoMode]);
 
@@ -310,6 +368,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         enterDemoMode,
         logout,
         updateUsername,
+        updateAvatar,
+        removeAvatar,
         updatePassword,
         deleteAccount,
         sendVerification,

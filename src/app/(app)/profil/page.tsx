@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AtSign,
@@ -10,11 +10,15 @@ import {
   Mail,
   Trash2,
   UserCog,
+  Camera,
+  Loader2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { getAuthErrorMessage, validateUsernameFormat } from '@/lib/supabase/auth';
 import { Badge, Button, Card, FieldLabel } from '@/components/ui/Primitives';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { formatDateTR } from '@/lib/format';
 
 export default function ProfilePage() {
@@ -24,12 +28,19 @@ export default function ProfilePage() {
     isDemoMode,
     emailVerified,
     updateUsername,
+    updateAvatar,
+    removeAvatar,
     updatePassword,
     deleteAccount,
     sendVerification,
     refreshProfile,
   } = useAuth();
   const toast = useToast();
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Avatar state
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
 
   // Username form
   const [newUsername, setNewUsername] = useState(profile?.username || '');
@@ -47,6 +58,42 @@ export default function ProfilePage() {
   const [deleting, setDeleting] = useState(false);
 
   if (!profile) return null;
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingAvatar(true);
+    try {
+      await updateAvatar(file);
+      toast.success(
+        'Profil fotoğrafı güncellendi',
+        'Yeni fotoğrafın profilinde, menüde ve Topluluk paylaşımlarında görünecek.'
+      );
+    } catch (err) {
+      toast.error(
+        'Fotoğraf yüklenemedi',
+        err instanceof Error ? err.message : 'Lütfen farklı bir fotoğraf deneyin.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setRemovingAvatar(true);
+    try {
+      await removeAvatar();
+      toast.info('Profil fotoğrafı kaldırıldı');
+    } catch (err) {
+      toast.error(
+        'Fotoğraf kaldırılamadı',
+        err instanceof Error ? err.message : 'Lütfen tekrar deneyin.'
+      );
+    } finally {
+      setRemovingAvatar(false);
+    }
+  };
 
   const handleUsernameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,20 +175,54 @@ export default function ProfilePage() {
           Profil ve Hesap Güvenliği
         </h1>
         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-          Kullanıcı adınızı, şifrenizi ve hesap güvenlik ayarlarınızı buradan yönetin.
+          Profil fotoğrafınızı, kullanıcı adınızı, şifrenizi ve hesap güvenlik ayarlarınızı buradan yönetin.
         </p>
       </div>
 
-      {/* Account Overview Card */}
+      {/* Account Overview & Avatar Upload Card */}
       <Card>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="h-12 w-12 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-base font-bold text-emerald-500 uppercase">
-              {profile.username.slice(0, 2)}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="text-base font-bold">@{profile.username}</p>
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleAvatarFileChange}
+          className="hidden"
+          aria-label="Profil fotoğrafı seç"
+        />
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={uploadingAvatar || removingAvatar}
+              title="Profil fotoğrafı yükle veya değiştir"
+              className="relative group shrink-0 cursor-pointer rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+            >
+              <UserAvatar
+                username={profile.username}
+                avatarUrl={profile.avatarUrl}
+                size="xl"
+              />
+              <span className="absolute inset-0 rounded-2xl bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                {uploadingAvatar ? (
+                  <Loader2 className="h-5 w-5 text-white animate-spin" />
+                ) : (
+                  <Camera className="h-5 w-5 text-white" />
+                )}
+              </span>
+              <span className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-emerald-500 text-white border-2 border-[var(--bg-surface)] flex items-center justify-center shadow-md">
+                {uploadingAvatar ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Camera className="h-3.5 w-3.5" />
+                )}
+              </span>
+            </button>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-base font-bold truncate">@{profile.username}</p>
                 {isDemoMode ? (
                   <Badge variant="warning">Demo Oturumu</Badge>
                 ) : emailVerified ? (
@@ -153,10 +234,39 @@ export default function ProfilePage() {
                   <Badge variant="warning">Doğrulama Bekliyor</Badge>
                 )}
               </div>
-              <p className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 mt-0.5">
-                <Mail className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                {profile.email} · Katılım: {formatDateTR(profile.createdAt)}
+              <p className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 mt-1 truncate">
+                <Mail className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+                <span className="truncate">
+                  {profile.email} · Katılım: {formatDateTR(profile.createdAt)}
+                </span>
               </p>
+
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  loading={uploadingAvatar}
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>{profile.avatarUrl ? 'Fotoğrafı Değiştir' : 'Profil Fotoğrafı Ekle'}</span>
+                </Button>
+
+                {profile.avatarUrl && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    loading={removingAvatar}
+                    onClick={handleRemoveAvatar}
+                    className="!text-rose-400 hover:!bg-rose-500/10"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Kaldır</span>
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
 

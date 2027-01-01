@@ -40,6 +40,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { useToast } from '@/context/ToastContext';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import {
   addCommunityComment,
   createCommunityPost,
@@ -1006,16 +1007,13 @@ export default function CommunityPage() {
                 {/* Post Top Row: Author + Badges */}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={cn(
-                        'h-9 w-9 rounded-xl border flex items-center justify-center text-xs font-bold uppercase shrink-0',
-                        post.authorIsAdmin
-                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-400'
-                          : 'bg-emerald-500/15 border-emerald-500/25 text-emerald-500'
-                      )}
-                    >
-                      {post.authorUsername.slice(0, 2)}
-                    </div>
+                    <UserAvatar
+                      username={post.authorUsername}
+                      avatarUrl={post.authorAvatarUrl}
+                      isFounder={Boolean(post.authorIsAdmin)}
+                      size="md"
+                      className="h-9 w-9"
+                    />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-xs font-bold text-[var(--text-primary)] truncate">
@@ -1343,6 +1341,12 @@ export default function CommunityPage() {
                             >
                               <div className="flex items-center justify-between gap-2 text-[10px]">
                                 <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                  <UserAvatar
+                                    username={c.authorUsername}
+                                    avatarUrl={c.authorAvatarUrl}
+                                    isFounder={Boolean(c.authorIsAdmin)}
+                                    size="xs"
+                                  />
                                   <span className="font-bold text-[var(--text-primary)] truncate">
                                     @{c.authorUsername}
                                   </span>

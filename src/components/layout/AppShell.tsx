@@ -26,9 +26,11 @@ import {
   ClipboardCheck,
   Users,
   ShieldCheck,
+  ChevronDown,
 } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { Button, Skeleton } from '@/components/ui/Primitives';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
@@ -39,21 +41,36 @@ import { AnnouncementBanner } from '@/components/layout/AnnouncementBanner';
 import { checkAdminStatus } from '@/lib/admin';
 import { cn, formatUSD } from '@/lib/format';
 
-const NAV_ITEMS = [
+const CORE_NAV_ITEMS = [
   { href: '/dashboard', label: 'Ana Panel', icon: LayoutDashboard },
   { href: '/islemler', label: 'İşlem Günlüğü', icon: ListOrdered },
   { href: '/takvim', label: 'Kâr-Zarar Takvimi', icon: CalendarDays },
-  { href: '/ekonomik-takvim', label: 'Ekonomik Takvim', icon: Newspaper },
   { href: '/topluluk', label: 'Topluluk', icon: Users },
-  { href: '/gunluk-plan', label: 'Sabah Rutini & Plan', icon: ClipboardCheck },
-  { href: '/koc', label: 'Performans Koçu', icon: Sparkles },
-  { href: '/playbook', label: 'Playbook & Kurallar', icon: BookOpenCheck },
-  { href: '/hesaplayici', label: 'Risk Hesaplayıcı', icon: Calculator },
-  { href: '/etiketler', label: 'Strateji & Psikoloji', icon: Tags },
-  { href: '/paylas', label: 'Performans Kartı', icon: Share2 },
-  { href: '/portfoyler', label: 'Portföyler / Hesaplar', icon: Briefcase },
-  { href: '/profil', label: 'Profil & Güvenlik', icon: UserCog },
 ];
+
+const COLLAPSIBLE_NAV_GROUPS = [
+  {
+    id: 'tools',
+    label: 'Piyasa & Araçlar',
+    items: [
+      { href: '/ekonomik-takvim', label: 'Ekonomik Takvim', icon: Newspaper },
+      { href: '/gunluk-plan', label: 'Sabah Rutini & Plan', icon: ClipboardCheck },
+      { href: '/koc', label: 'Performans Koçu', icon: Sparkles },
+      { href: '/playbook', label: 'Playbook & Kurallar', icon: BookOpenCheck },
+      { href: '/hesaplayici', label: 'Risk Hesaplayıcı', icon: Calculator },
+    ],
+  },
+  {
+    id: 'account',
+    label: 'Hesap & Ayarlar',
+    items: [
+      { href: '/portfoyler', label: 'Portföyler / Hesaplar', icon: Briefcase },
+      { href: '/etiketler', label: 'Strateji & Psikoloji', icon: Tags },
+      { href: '/paylas', label: 'Performans Kartı', icon: Share2 },
+      { href: '/profil', label: 'Profil & Güvenlik', icon: UserCog },
+    ],
+  },
+] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -76,6 +93,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const setMobileOpen = (open: boolean) => setMobileOpenPath(open ? pathname : null);
   const [resendingEmail, setResendingEmail] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!authLoading && !profile) {
@@ -156,9 +174,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const isNavItemActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+  const toggleGroup = (groupId: string, currentlyOpen: boolean) => {
+    setOpenGroups((prev) => ({ ...prev, [groupId]: !currentlyOpen }));
+  };
+
   const sidebarContent = (
     <div className="flex flex-col h-full">
-      <div className="h-16 px-5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
+      <div className="h-14 sm:h-16 px-4 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
         <Link href="/dashboard">
           <Logo size="md" showSubtitle />
         </Link>
@@ -172,72 +196,135 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      {/* Live Equity Pill */}
-      <div className="px-4 pt-4 pb-2">
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] px-3.5 py-3">
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+      {/* Compact Live Equity Pill */}
+      <div className="px-3.5 pt-3 pb-2">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] px-3 py-2.5">
+          <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
             <span>Güncel Toplam Bakiye</span>
             <span className="font-mono font-semibold text-emerald-500">USD</span>
           </div>
-          <p className="font-num text-lg font-bold text-[var(--text-primary)] mt-1">
-            {formatUSD(currentEquity)}
-          </p>
-          <p
-            className={cn(
-              'font-num text-[11px] font-medium mt-0.5',
-              realizedPnl > 0
-                ? 'text-emerald-500'
-                : realizedPnl < 0
-                  ? 'text-rose-400'
-                  : 'text-[var(--text-muted)]'
-            )}
-          >
-            {formatUSD(realizedPnl, { showSign: true })} gerçekleşen P&amp;L
-          </p>
+          <div className="flex items-baseline justify-between gap-2 mt-0.5">
+            <p className="font-num text-base font-bold text-[var(--text-primary)]">
+              {formatUSD(currentEquity)}
+            </p>
+            <p
+              className={cn(
+                'font-num text-[11px] font-medium truncate',
+                realizedPnl > 0
+                  ? 'text-emerald-500'
+                  : realizedPnl < 0
+                    ? 'text-rose-400'
+                    : 'text-[var(--text-muted)]'
+              )}
+            >
+              {formatUSD(realizedPnl, { showSign: true })}
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
+      {/* Clean Grouped Navigation */}
+      <nav className="flex-1 overflow-y-auto px-3 py-1.5 space-y-3">
         {isAdmin && (
-          <div className="pb-2 mb-2 border-b border-[var(--border-subtle)]">
-            <Link
-              href="/admin"
-              className={cn(
-                'flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-[13px] font-semibold transition-colors',
-                pathname === '/admin' || pathname.startsWith('/admin/')
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/45'
-                  : 'bg-amber-500/10 text-amber-400 hover:text-amber-300 hover:bg-amber-500/15 border border-amber-500/25'
-              )}
-            >
-              <span className="flex items-center gap-3">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-amber-400" />
-                <span>Admin Panel</span>
-              </span>
-              <span className="rounded bg-amber-500/20 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-bold">
-                KURUCU
-              </span>
-            </Link>
-          </div>
+          <Link
+            href="/admin"
+            className={cn(
+              'flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors',
+              isNavItemActive('/admin')
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/45'
+                : 'bg-amber-500/10 text-amber-400 hover:text-amber-300 hover:bg-amber-500/15 border border-amber-500/25'
+            )}
+          >
+            <span className="flex items-center gap-2.5">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>Admin Panel</span>
+            </span>
+            <span className="rounded bg-amber-500/20 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-bold">
+              KURUCU
+            </span>
+          </Link>
         )}
 
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        {/* Core 4 Everyday Pages */}
+        <div className="space-y-0.5">
+          {CORE_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = isNavItemActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  'flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors',
+                  active
+                    ? 'bg-emerald-500/12 text-emerald-500 border border-emerald-500/20'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
+                )}
+              >
+                <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-emerald-500' : 'text-[var(--text-muted)]')} />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+
+        {/* Collapsible Secondary Groups */}
+        {COLLAPSIBLE_NAV_GROUPS.map((group) => {
+          const hasActiveChild = group.items.some((i) => isNavItemActive(i.href));
+          const isOpen =
+            openGroups[group.id] !== undefined ? openGroups[group.id] : hasActiveChild;
+
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors',
-                active
-                  ? 'bg-emerald-500/12 text-emerald-500 border border-emerald-500/20'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
+            <div key={group.id} className="pt-2 border-t border-[var(--border-subtle)]/70">
+              <button
+                type="button"
+                onClick={() => toggleGroup(group.id, isOpen)}
+                aria-expanded={isOpen}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/60 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <span>{group.label}</span>
+                  <span className="rounded-md bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-1.5 py-0.2 text-[10px] font-num">
+                    {group.items.length}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={cn(
+                    'h-3.5 w-3.5 transition-transform duration-200',
+                    isOpen && 'rotate-180 text-emerald-500'
+                  )}
+                />
+              </button>
+
+              {isOpen && (
+                <div className="mt-1 space-y-0.5 pl-1">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = isNavItemActive(item.href);
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        className={cn(
+                          'flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors',
+                          active
+                            ? 'bg-emerald-500/12 text-emerald-500 border border-emerald-500/20'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
+                        )}
+                      >
+                        <Icon
+                          className={cn(
+                            'h-4 w-4 shrink-0',
+                            active ? 'text-emerald-500' : 'text-[var(--text-muted)]'
+                          )}
+                        />
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
               )}
-            >
-              <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-emerald-500' : 'text-[var(--text-muted)]')} />
-              <span>{item.label}</span>
-            </Link>
+            </div>
           );
         })}
       </nav>
@@ -245,12 +332,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* User Footer */}
       <div className="p-3 border-t border-[var(--border-subtle)] shrink-0">
         <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] px-3 py-2.5">
-          <Link href="/profil" className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="h-8 w-8 rounded-lg bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-xs font-bold text-emerald-500 uppercase shrink-0">
-              {profile.username.slice(0, 2)}
-            </div>
+          <Link href="/profil" className="flex items-center gap-2.5 min-w-0 flex-1 group">
+            <UserAvatar
+              username={profile.username}
+              avatarUrl={profile.avatarUrl}
+              isFounder={isAdmin}
+              size="sm"
+            />
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+              <p className="text-xs font-semibold text-[var(--text-primary)] group-hover:text-emerald-500 transition-colors truncate">
                 @{profile.username}
               </p>
               <p className="text-[11px] text-[var(--text-muted)] truncate">{profile.email}</p>

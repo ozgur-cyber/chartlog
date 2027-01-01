@@ -9,6 +9,7 @@ export type SetupStatus = 'waiting' | 'active' | 'tp_hit' | 'sl_hit' | 'cancelle
 export interface CommunityComment {
   id: string;
   authorUsername: string;
+  authorAvatarUrl?: string | null;
   authorIsAdmin?: boolean;
   isOwner: boolean;
   canModerate?: boolean;
@@ -20,6 +21,7 @@ export interface CommunityComment {
 export interface CommunityPost {
   id: string;
   authorUsername: string;
+  authorAvatarUrl?: string | null;
   authorIsAdmin?: boolean;
   isOwner: boolean;
   canModerate?: boolean;
